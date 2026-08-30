@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { getSocket, disconnectSocket } from "@/lib/socket";
+import { getSocket, resetSocket } from "@/lib/socket";
 import QuestionList from "./QuestionList";
 import AskBox from "./AskBox";
 import PollView from "./PollView";
 import PollCreator from "./PollCreator";
-import type { QuestionDTO, PollDTO } from "@/types";
+import type { QuestionDTO, PollDTO, RoomUser } from "@/types";
 
 interface RoomPageProps {
   code: string;
@@ -22,21 +22,48 @@ export default function RoomPage({ code }: RoomPageProps) {
   const [activePoll, setActivePoll] = useState<PollDTO | null>(null);
   const [showPollCreator, setShowPollCreator] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
+    mountedRef.current = true;
     const name = sessionStorage.getItem("quroom-name") || "Participant";
     const socket = getSocket();
 
-    function onJoined({ isHost: h, users }: { isHost: boolean; users: unknown[] }) {
+    function joinRoom() {
+      socket.emit("room:join", { code, nickname: name });
+    }
+
+    function onJoined({ isHost: h, users }: { isHost: boolean; users: RoomUser[] }) {
+      if (!mountedRef.current) return;
       setIsHost(h);
       setUserCount(users.length);
       setConnected(true);
+      setReconnecting(false);
     }
-    function onUserCount(count: number) { setUserCount(count); }
-    function onNotFound() { alert("Room not found"); router.push("/"); }
-    function onQuestions(qs: QuestionDTO[]) { setQuestions(qs); }
-    function onPollUpdate(poll: PollDTO) { setActivePoll(poll); }
-    function onPollEnded(poll: PollDTO) { setActivePoll(poll); }
+    function onUserCount(count: number) { if (mountedRef.current) setUserCount(count); }
+    function onNotFound() {
+      if (!mountedRef.current) return;
+      alert("Room not found");
+      router.push("/");
+    }
+    function onQuestions(qs: QuestionDTO[]) { if (mountedRef.current) setQuestions(qs); }
+    function onPollUpdate(poll: PollDTO) { if (mountedRef.current) setActivePoll(poll); }
+    function onPollEnded(poll: PollDTO) { if (mountedRef.current) setActivePoll(poll); }
+    function onHostTransferred() {
+      if (!mountedRef.current) return;
+      setIsHost(true);
+    }
+    function onDisconnect() {
+      if (!mountedRef.current) return;
+      setConnected(false);
+      setReconnecting(true);
+    }
+    function onReconnect() {
+      if (!mountedRef.current) return;
+      // Rejoin room after reconnection
+      joinRoom();
+    }
 
     socket.on("room:joined", onJoined);
     socket.on("room:user-count", onUserCount);
@@ -44,26 +71,28 @@ export default function RoomPage({ code }: RoomPageProps) {
     socket.on("questions:list", onQuestions);
     socket.on("poll:update", onPollUpdate);
     socket.on("poll:ended", onPollEnded);
-
-    function joinRoom() {
-      socket.emit("room:join", { code, nickname: name });
-    }
+    socket.on("room:host-transferred", onHostTransferred);
+    socket.on("disconnect", onDisconnect);
+    socket.on("connect", onReconnect);
 
     if (socket.connected) {
       joinRoom();
     } else {
-      socket.on("connect", joinRoom);
       socket.connect();
+      // onReconnect (connect event) will call joinRoom
     }
 
     return () => {
-      socket.off("connect", joinRoom);
+      mountedRef.current = false;
       socket.off("room:joined", onJoined);
       socket.off("room:user-count", onUserCount);
       socket.off("room:not-found", onNotFound);
       socket.off("questions:list", onQuestions);
       socket.off("poll:update", onPollUpdate);
       socket.off("poll:ended", onPollEnded);
+      socket.off("room:host-transferred", onHostTransferred);
+      socket.off("disconnect", onDisconnect);
+      socket.off("connect", onReconnect);
     };
   }, [code, router]);
 
@@ -107,7 +136,8 @@ export default function RoomPage({ code }: RoomPageProps) {
   }
 
   function handleLeave() {
-    disconnectSocket();
+    getSocket().emit("room:leave");
+    resetSocket();
     sessionStorage.removeItem("quroom-host");
     router.push("/");
   }
@@ -115,7 +145,9 @@ export default function RoomPage({ code }: RoomPageProps) {
   if (!connected) {
     return (
       <div className="flex items-center justify-center h-dvh">
-        <p className="text-slate-400">Connecting...</p>
+        <p className="text-slate-400">
+          {reconnecting ? "Reconnecting..." : "Connecting..."}
+        </p>
       </div>
     );
   }

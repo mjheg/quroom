@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { getSocket } from "@/lib/socket";
+import { resetSocket } from "@/lib/socket";
 
 export default function LandingPage() {
   const router = useRouter();
   const [hostName, setHostName] = useState("");
   const [joinCode, setJoinCode] = useState("");
+  const [joinName, setJoinName] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -15,20 +16,23 @@ export default function LandingPage() {
     if (!hostName.trim()) { setError("Enter your name"); return; }
     setLoading(true);
     setError("");
-    const socket = getSocket();
+    // Fresh socket — cleans up any previous room connection
+    const socket = resetSocket();
     socket.connect();
     socket.emit("room:create", hostName.trim(), (code) => {
-      // Keep socket alive — RoomPage will reuse the same connection
       sessionStorage.setItem("quroom-name", hostName.trim());
       sessionStorage.setItem("quroom-host", "true");
       router.push(`/room/${code}`);
     });
+    // Timeout fallback
+    setTimeout(() => { setLoading(false); setError("Connection failed. Try again."); }, 8000);
   }
 
   function handleJoin() {
     if (!joinCode.trim()) { setError("Enter a room code"); return; }
     setLoading(true);
-    sessionStorage.setItem("quroom-name", "Participant");
+    setError("");
+    sessionStorage.setItem("quroom-name", joinName.trim() || "Participant");
     sessionStorage.removeItem("quroom-host");
     router.push(`/room/${joinCode.trim()}`);
   }
@@ -67,7 +71,7 @@ export default function LandingPage() {
             className="w-full px-6 py-3 bg-violet-600 hover:bg-violet-500 rounded-xl font-semibold
                        disabled:opacity-50 transition-colors text-lg"
           >
-            Create Room
+            {loading ? "Creating..." : "Create Room"}
           </button>
         </div>
 
@@ -79,23 +83,34 @@ export default function LandingPage() {
         </div>
 
         {/* Join section */}
-        <form onSubmit={(e) => { e.preventDefault(); handleJoin(); }} className="flex gap-2">
+        <form onSubmit={(e) => { e.preventDefault(); handleJoin(); }} className="space-y-3">
+          <div className="flex gap-2">
+            <input
+              type="text"
+              placeholder="Room code"
+              value={joinCode}
+              onChange={(e) => setJoinCode(e.target.value)}
+              className="flex-1 px-4 py-3 bg-slate-900 border border-slate-800 rounded-xl
+                         focus:outline-none focus:border-violet-500 text-lg font-mono"
+            />
+            <button
+              type="submit"
+              disabled={loading}
+              className="px-6 py-3 bg-slate-800 hover:bg-slate-700 border border-slate-700
+                         rounded-xl font-semibold disabled:opacity-50 transition-colors"
+            >
+              Join
+            </button>
+          </div>
           <input
             type="text"
-            placeholder="Enter room code"
-            value={joinCode}
-            onChange={(e) => setJoinCode(e.target.value)}
-            className="flex-1 px-4 py-3 bg-slate-900 border border-slate-800 rounded-xl
-                       focus:outline-none focus:border-violet-500 text-lg font-mono"
+            placeholder="Your name (optional)"
+            value={joinName}
+            onChange={(e) => setJoinName(e.target.value)}
+            maxLength={30}
+            className="w-full px-4 py-3 bg-slate-900 border border-slate-800 rounded-xl
+                       focus:outline-none focus:border-violet-500 text-sm"
           />
-          <button
-            type="submit"
-            disabled={loading}
-            className="px-6 py-3 bg-slate-800 hover:bg-slate-700 border border-slate-700
-                       rounded-xl font-semibold disabled:opacity-50 transition-colors"
-          >
-            Join
-          </button>
         </form>
 
         {error && <p className="text-red-400 text-sm text-center">{error}</p>}

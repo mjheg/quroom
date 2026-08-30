@@ -53,6 +53,7 @@ export interface ServerToClientEvents {
   "room:full": () => void;
   "room:not-found": () => void;
   "room:user-count": (count: number) => void;
+  "room:host-transferred": () => void;
   "questions:list": (questions: QuestionDTO[]) => void;
   "poll:update": (poll: PollDTO) => void;
   "poll:ended": (poll: PollDTO) => void;
@@ -61,6 +62,7 @@ export interface ServerToClientEvents {
 export interface ClientToServerEvents {
   "room:create": (nickname: string, callback: (code: string) => void) => void;
   "room:join": (data: { code: string; nickname: string }) => void;
+  "room:leave": () => void;
   "question:ask": (text: string) => void;
   "question:vote": (questionId: string) => void;
   "question:answer": (questionId: string) => void;

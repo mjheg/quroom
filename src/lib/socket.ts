@@ -9,11 +9,29 @@ let socket: TypedSocket | null = null;
 
 export function getSocket(): TypedSocket {
   if (!socket) {
-    socket = io({ path: "/api/socketio", autoConnect: false }) as TypedSocket;
+    socket = io({
+      path: "/api/socketio",
+      autoConnect: false,
+      reconnection: true,
+      reconnectionAttempts: 10,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000,
+    }) as TypedSocket;
   }
   return socket;
 }
 
+/** Disconnect and destroy — next getSocket() creates a fresh instance */
 export function disconnectSocket() {
-  if (socket) { socket.disconnect(); socket = null; }
+  if (socket) {
+    socket.removeAllListeners();
+    socket.disconnect();
+    socket = null;
+  }
+}
+
+/** Disconnect old socket so create/join starts clean */
+export function resetSocket(): TypedSocket {
+  disconnectSocket();
+  return getSocket();
 }
