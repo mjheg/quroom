@@ -111,14 +111,15 @@ app.prepare().then(() => {
       const room = rooms.get(code);
       if (!room) { socket.emit("room:not-found"); return; }
 
-      const user: RoomUser = { socketId: socket.id!, nickname, isHost: false };
+      const isHost = room.hostId === socket.id!;
+      const user: RoomUser = { socketId: socket.id!, nickname, isHost };
       room.users.set(socket.id!, user);
       socket.join(code);
       currentRoom = code;
 
       const users = Array.from(room.users.values());
-      socket.emit("room:joined", { code, isHost: false, users });
-      socket.to(code).emit("room:user-joined", user);
+      socket.emit("room:joined", { code, isHost, users });
+      if (!isHost) socket.to(code).emit("room:user-joined", user);
       io.to(code).emit("room:user-count", room.users.size);
 
       // Send current questions and poll

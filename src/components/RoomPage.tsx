@@ -25,30 +25,28 @@ export default function RoomPage({ code }: RoomPageProps) {
 
   useEffect(() => {
     const name = sessionStorage.getItem("quroom-name") || "Participant";
-    const host = sessionStorage.getItem("quroom-host") === "true";
-
     const socket = getSocket();
 
-    socket.on("room:joined", ({ isHost: h, users }) => {
+    function onJoined({ isHost: h, users }: { isHost: boolean; users: unknown[] }) {
       setIsHost(h);
       setUserCount(users.length);
       setConnected(true);
-    });
+    }
+    function onUserCount(count: number) { setUserCount(count); }
+    function onNotFound() { alert("Room not found"); router.push("/"); }
+    function onQuestions(qs: QuestionDTO[]) { setQuestions(qs); }
+    function onPollUpdate(poll: PollDTO) { setActivePoll(poll); }
+    function onPollEnded(poll: PollDTO) { setActivePoll(poll); }
 
-    socket.on("room:user-count", (count) => setUserCount(count));
-    socket.on("room:not-found", () => { alert("Room not found"); router.push("/"); });
-    socket.on("room:user-left", () => {});
-    socket.on("questions:list", (qs) => setQuestions(qs));
-    socket.on("poll:update", (poll) => setActivePoll(poll));
-    socket.on("poll:ended", (poll) => { setActivePoll(poll); });
+    socket.on("room:joined", onJoined);
+    socket.on("room:user-count", onUserCount);
+    socket.on("room:not-found", onNotFound);
+    socket.on("questions:list", onQuestions);
+    socket.on("poll:update", onPollUpdate);
+    socket.on("poll:ended", onPollEnded);
 
     function joinRoom() {
-      if (host) {
-        // Host reconnecting
-        socket.emit("room:join", { code, nickname: name });
-      } else {
-        socket.emit("room:join", { code, nickname: name });
-      }
+      socket.emit("room:join", { code, nickname: name });
     }
 
     if (socket.connected) {
@@ -59,14 +57,13 @@ export default function RoomPage({ code }: RoomPageProps) {
     }
 
     return () => {
-      socket.off("connect");
-      socket.off("room:joined");
-      socket.off("room:user-count");
-      socket.off("room:not-found");
-      socket.off("room:user-left");
-      socket.off("questions:list");
-      socket.off("poll:update");
-      socket.off("poll:ended");
+      socket.off("connect", joinRoom);
+      socket.off("room:joined", onJoined);
+      socket.off("room:user-count", onUserCount);
+      socket.off("room:not-found", onNotFound);
+      socket.off("questions:list", onQuestions);
+      socket.off("poll:update", onPollUpdate);
+      socket.off("poll:ended", onPollEnded);
     };
   }, [code, router]);
 

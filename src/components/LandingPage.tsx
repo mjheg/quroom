@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { getSocket, disconnectSocket } from "@/lib/socket";
+import { getSocket } from "@/lib/socket";
 
 export default function LandingPage() {
   const router = useRouter();
@@ -18,7 +18,7 @@ export default function LandingPage() {
     const socket = getSocket();
     socket.connect();
     socket.emit("room:create", hostName.trim(), (code) => {
-      disconnectSocket();
+      // Keep socket alive — RoomPage will reuse the same connection
       sessionStorage.setItem("quroom-name", hostName.trim());
       sessionStorage.setItem("quroom-host", "true");
       router.push(`/room/${code}`);
