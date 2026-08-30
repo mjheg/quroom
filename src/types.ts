@@ -1,74 +1,87 @@
-export interface Question {
-  id: string;
+// === Quiz Data ===
+export interface QuizQuestion {
   text: string;
-  authorName: string; // "Anonymous" or custom
-  votes: number;
-  votedBy: Set<string>; // socket ids who voted
-  answered: boolean;
-  pinned: boolean;
-  timestamp: number;
+  options: string[]; // 2-4 options
+  correctIndex: number;
+  timeLimit: number; // seconds
 }
 
-// Serialized version (for sending over socket)
-export interface QuestionDTO {
-  id: string;
+export interface Quiz {
+  title: string;
+  questions: QuizQuestion[];
+}
+
+// === Game State ===
+export type GamePhase = "lobby" | "starting" | "question" | "results" | "leaderboard" | "finished";
+
+// === DTOs (sent to clients) ===
+export interface GameQuestionDTO {
+  questionIndex: number;
+  totalQuestions: number;
   text: string;
-  authorName: string;
-  votes: number;
-  myVote: boolean; // whether the receiving client voted
-  answered: boolean;
-  pinned: boolean;
-  timestamp: number;
-}
-
-export interface Poll {
-  id: string;
-  question: string;
   options: string[];
-  votes: Map<string, number>; // socketId -> optionIndex
-  active: boolean;
-  timestamp: number;
+  timeLimit: number;
 }
 
-export interface PollDTO {
-  id: string;
-  question: string;
+export interface QuestionResultDTO {
+  questionIndex: number;
+  totalQuestions: number;
+  questionText: string;
   options: string[];
-  results: number[]; // vote count per option
-  totalVotes: number;
-  myVote: number | null;
-  active: boolean;
+  correctIndex: number;
+  answerCounts: number[];
+  totalAnswers: number;
+  totalPlayers: number;
+  playerResult: {
+    answered: boolean;
+    selectedIndex: number | null;
+    correct: boolean;
+    pointsEarned: number;
+    totalScore: number;
+    streak: number;
+  };
 }
 
-export interface RoomUser {
-  socketId: string;
+export interface LeaderboardEntry {
   nickname: string;
-  isHost: boolean;
+  score: number;
+  rank: number;
+  isMe: boolean;
+  streak: number;
+  lastCorrect: boolean;
 }
 
+// === Socket Events ===
 export interface ServerToClientEvents {
-  "room:joined": (data: { code: string; isHost: boolean; users: RoomUser[] }) => void;
-  "room:user-joined": (user: RoomUser) => void;
-  "room:user-left": (socketId: string) => void;
-  "room:full": () => void;
-  "room:not-found": () => void;
-  "room:user-count": (count: number) => void;
-  "room:host-transferred": () => void;
-  "questions:list": (questions: QuestionDTO[]) => void;
-  "poll:update": (poll: PollDTO) => void;
-  "poll:ended": (poll: PollDTO) => void;
+  "game:lobby": (data: {
+    code: string;
+    isHost: boolean;
+    players: string[];
+    quizTitle: string;
+    questionCount: number;
+  }) => void;
+  "game:player-joined": (data: { nickname: string; playerCount: number }) => void;
+  "game:player-left": (data: { nickname: string; playerCount: number }) => void;
+  "game:starting": (data: { countdown: number }) => void;
+  "game:question": (data: GameQuestionDTO) => void;
+  "game:answer-count": (count: number) => void;
+  "game:question-result": (data: QuestionResultDTO) => void;
+  "game:leaderboard": (data: {
+    rankings: LeaderboardEntry[];
+    questionIndex: number;
+    totalQuestions: number;
+  }) => void;
+  "game:finished": (data: { rankings: LeaderboardEntry[] }) => void;
+  "game:not-found": () => void;
+  "game:error": (message: string) => void;
 }
 
 export interface ClientToServerEvents {
-  "room:create": (nickname: string, callback: (code: string) => void) => void;
-  "room:join": (data: { code: string; nickname: string }) => void;
-  "room:leave": () => void;
-  "question:ask": (text: string) => void;
-  "question:vote": (questionId: string) => void;
-  "question:answer": (questionId: string) => void;
-  "question:pin": (questionId: string) => void;
-  "question:delete": (questionId: string) => void;
-  "poll:create": (data: { question: string; options: string[] }) => void;
-  "poll:vote": (optionIndex: number) => void;
-  "poll:end": () => void;
+  "game:create": (quiz: Quiz, callback: (code: string) => void) => void;
+  "game:join": (data: { code: string; nickname: string }) => void;
+  "game:start": () => void;
+  "game:answer": (optionIndex: number) => void;
+  "game:next": () => void;
+  "game:sync": () => void;
+  "game:leave": () => void;
 }

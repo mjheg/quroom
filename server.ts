@@ -2,7 +2,14 @@ import { createServer } from "http";
 import next from "next";
 import { Server } from "socket.io";
 import { generateRoomCode } from "./src/lib/roomCode";
-import type { ServerToClientEvents, ClientToServerEvents, RoomUser, Question, QuestionDTO, Poll, PollDTO } from "./src/types";
+import type {
+  ServerToClientEvents,
+  ClientToServerEvents,
+  Quiz,
+  QuizQuestion,
+  GamePhase,
+  LeaderboardEntry,
+} from "./src/types";
 
 const dev = process.env.NODE_ENV !== "production";
 const hostname = "0.0.0.0";
@@ -11,109 +18,208 @@ const port = parseInt(process.env.PORT || "3000", 10);
 const app = next({ dev, hostname, port });
 const handle = app.getRequestHandler();
 
-const ROOM_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
+const ROOM_TTL_MS = 2 * 60 * 60 * 1000;
 
-interface RoomState {
-  users: Map<string, RoomUser>;
+// === Scoring ===
+const BASE_POINTS = 1000;
+const SPEED_BONUS_MAX = 500;
+const STREAK_BONUS = 100;
+const STREAK_BONUS_CAP = 500;
+
+interface PlayerState {
+  socketId: string;
+  nickname: string;
+  score: number;
+  streak: number;
+  lastCorrect: boolean;
+}
+
+interface AnswerRecord {
+  optionIndex: number;
+  timestamp: number;
+}
+
+interface GameState {
+  quiz: Quiz;
+  phase: GamePhase;
   hostId: string;
-  questions: Map<string, Question>;
-  activePoll: Poll | null;
-  questionIdCounter: number;
-  pollIdCounter: number;
+  hostSocketId: string;
+  players: Map<string, PlayerState>; // socketId -> player
+  currentQuestionIndex: number;
+  answers: Map<string, AnswerRecord>; // socketId -> answer (per question)
+  questionStartTime: number;
+  questionTimer: ReturnType<typeof setTimeout> | null;
   createdAt: Date;
   lastActivity: number;
 }
 
-const rooms = new Map<string, RoomState>();
+const games = new Map<string, GameState>();
 
-function getActiveCodes(): Set<string> { return new Set(rooms.keys()); }
-
-function touchRoom(room: RoomState) { room.lastActivity = Date.now(); }
-
-function questionsForClient(room: RoomState, socketId: string): QuestionDTO[] {
-  return Array.from(room.questions.values())
-    .filter(q => !q.answered)
-    .sort((a, b) => {
-      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-      return b.votes - a.votes;
-    })
-    .map(q => ({
-      id: q.id,
-      text: q.text,
-      authorName: q.authorName,
-      votes: q.votes,
-      myVote: q.votedBy.has(socketId),
-      answered: q.answered,
-      pinned: q.pinned,
-      timestamp: q.timestamp,
-    }));
+function getActiveCodes(): Set<string> {
+  return new Set(games.keys());
 }
 
-function pollForClient(poll: Poll, socketId: string): PollDTO {
-  const results = new Array(poll.options.length).fill(0);
-  let myVote: number | null = null;
-  for (const [sid, optIdx] of poll.votes) {
-    results[optIdx]++;
-    if (sid === socketId) myVote = optIdx;
-  }
-  return {
-    id: poll.id,
-    question: poll.question,
-    options: poll.options,
-    results,
-    totalVotes: poll.votes.size,
-    myVote,
-    active: poll.active,
-  };
+function calculatePoints(
+  correct: boolean,
+  answerTime: number,
+  questionStart: number,
+  timeLimit: number,
+  streak: number
+): number {
+  if (!correct) return 0;
+  const elapsed = (answerTime - questionStart) / 1000;
+  const timeRatio = Math.max(0, 1 - elapsed / timeLimit);
+  const speedBonus = Math.round(timeRatio * SPEED_BONUS_MAX);
+  const streakBonus = Math.min(streak * STREAK_BONUS, STREAK_BONUS_CAP);
+  return BASE_POINTS + speedBonus + streakBonus;
 }
 
-function broadcastQuestions(io: Server, roomCode: string) {
-  const room = rooms.get(roomCode);
-  if (!room) return;
-  for (const [socketId] of room.users) {
-    io.to(socketId).emit("questions:list", questionsForClient(room, socketId));
-  }
+function getLeaderboard(game: GameState, forSocketId: string): LeaderboardEntry[] {
+  const sorted = Array.from(game.players.values())
+    .sort((a, b) => b.score - a.score);
+
+  return sorted.map((p, i) => ({
+    nickname: p.nickname,
+    score: p.score,
+    rank: i + 1,
+    isMe: p.socketId === forSocketId,
+    streak: p.streak,
+    lastCorrect: p.lastCorrect,
+  }));
 }
 
-function broadcastPoll(io: Server, roomCode: string) {
-  const room = rooms.get(roomCode);
-  if (!room || !room.activePoll) return;
-  for (const [socketId] of room.users) {
-    io.to(socketId).emit("poll:update", pollForClient(room.activePoll, socketId));
+function processQuestionEnd(io: Server, code: string) {
+  const game = games.get(code);
+  if (!game || game.phase !== "question") return;
+
+  game.phase = "results";
+  const q = game.quiz.questions[game.currentQuestionIndex];
+  const answerCounts = new Array(q.options.length).fill(0);
+  let totalAnswers = 0;
+
+  // Calculate scores
+  for (const [socketId, answer] of game.answers) {
+    const player = game.players.get(socketId);
+    if (!player) continue;
+    answerCounts[answer.optionIndex]++;
+    totalAnswers++;
+
+    const correct = answer.optionIndex === q.correctIndex;
+    const points = calculatePoints(
+      correct,
+      answer.timestamp,
+      game.questionStartTime,
+      q.timeLimit,
+      player.streak
+    );
+
+    if (correct) {
+      player.streak++;
+      player.lastCorrect = true;
+    } else {
+      player.streak = 0;
+      player.lastCorrect = false;
+    }
+    player.score += points;
+
+    // Send individual result to each player
+    io.to(socketId).emit("game:question-result", {
+      questionIndex: game.currentQuestionIndex,
+      totalQuestions: game.quiz.questions.length,
+      questionText: q.text,
+      options: q.options,
+      correctIndex: q.correctIndex,
+      answerCounts,
+      totalAnswers,
+      totalPlayers: game.players.size,
+      playerResult: {
+        answered: true,
+        selectedIndex: answer.optionIndex,
+        correct,
+        pointsEarned: points,
+        totalScore: player.score,
+        streak: player.streak,
+      },
+    });
   }
-}
 
-/** Transfer host to next available user, or delete room if empty */
-function handleUserLeave(io: Server, socket: { id: string }, roomCode: string) {
-  const room = rooms.get(roomCode);
-  if (!room) return;
-
-  room.users.delete(socket.id);
-  io.to(roomCode).emit("room:user-left", socket.id);
-
-  if (room.users.size === 0) {
-    rooms.delete(roomCode);
-    return;
-  }
-
-  io.to(roomCode).emit("room:user-count", room.users.size);
-
-  // Transfer host if needed
-  if (room.hostId === socket.id) {
-    const nextUser = room.users.values().next().value!;
-    room.hostId = nextUser.socketId;
-    nextUser.isHost = true;
-    io.to(nextUser.socketId).emit("room:host-transferred");
-    // Re-broadcast so new host gets updated UI
-    for (const [sid] of room.users) {
-      const u = room.users.get(sid)!;
-      io.to(sid).emit("room:joined", {
-        code: roomCode,
-        isHost: u.isHost,
-        users: Array.from(room.users.values()),
+  // Send result to players who didn't answer
+  for (const [socketId, player] of game.players) {
+    if (!game.answers.has(socketId)) {
+      player.streak = 0;
+      player.lastCorrect = false;
+      io.to(socketId).emit("game:question-result", {
+        questionIndex: game.currentQuestionIndex,
+        totalQuestions: game.quiz.questions.length,
+        questionText: q.text,
+        options: q.options,
+        correctIndex: q.correctIndex,
+        answerCounts,
+        totalAnswers,
+        totalPlayers: game.players.size,
+        playerResult: {
+          answered: false,
+          selectedIndex: null,
+          correct: false,
+          pointsEarned: 0,
+          totalScore: player.score,
+          streak: 0,
+        },
       });
     }
   }
+
+  // Send result to host
+  io.to(game.hostSocketId).emit("game:question-result", {
+    questionIndex: game.currentQuestionIndex,
+    totalQuestions: game.quiz.questions.length,
+    questionText: q.text,
+    options: q.options,
+    correctIndex: q.correctIndex,
+    answerCounts,
+    totalAnswers,
+    totalPlayers: game.players.size,
+    playerResult: {
+      answered: false,
+      selectedIndex: null,
+      correct: false,
+      pointsEarned: 0,
+      totalScore: 0,
+      streak: 0,
+    },
+  });
+
+  game.lastActivity = Date.now();
+}
+
+function startQuestion(io: Server, code: string) {
+  const game = games.get(code);
+  if (!game) return;
+
+  const q = game.quiz.questions[game.currentQuestionIndex];
+  game.phase = "question";
+  game.answers = new Map();
+  game.questionStartTime = Date.now();
+
+  // Broadcast question (without correct answer)
+  const questionData = {
+    questionIndex: game.currentQuestionIndex,
+    totalQuestions: game.quiz.questions.length,
+    text: q.text,
+    options: q.options,
+    timeLimit: q.timeLimit,
+  };
+
+  io.to(game.hostSocketId).emit("game:question", questionData);
+  for (const [socketId] of game.players) {
+    io.to(socketId).emit("game:question", questionData);
+  }
+
+  // Set timer
+  if (game.questionTimer) clearTimeout(game.questionTimer);
+  game.questionTimer = setTimeout(() => {
+    processQuestionEnd(io, code);
+  }, q.timeLimit * 1000);
 }
 
 app.prepare().then(() => {
@@ -123,199 +229,290 @@ app.prepare().then(() => {
     path: "/api/socketio",
   });
 
-  // Cleanup stale rooms every 5 minutes
+  // Cleanup stale games
   setInterval(() => {
     const now = Date.now();
-    for (const [code, room] of rooms) {
-      if (room.users.size === 0 || now - room.lastActivity > ROOM_TTL_MS) {
-        // Notify remaining users
-        for (const [sid] of room.users) {
-          io.to(sid).emit("room:not-found");
-        }
-        rooms.delete(code);
+    for (const [code, game] of games) {
+      if (now - game.lastActivity > ROOM_TTL_MS) {
+        if (game.questionTimer) clearTimeout(game.questionTimer);
+        games.delete(code);
       }
     }
   }, 5 * 60 * 1000);
 
   io.on("connection", (socket) => {
-    let currentRoom: string | null = null;
+    let currentGame: string | null = null;
+    let isHost = false;
 
-    /** Leave current room if in one */
-    function leaveCurrentRoom() {
-      if (!currentRoom) return;
-      socket.leave(currentRoom);
-      handleUserLeave(io, { id: socket.id! }, currentRoom);
-      currentRoom = null;
+    function leaveCurrentGame() {
+      if (!currentGame) return;
+      const game = games.get(currentGame);
+      if (!game) { currentGame = null; return; }
+
+      if (isHost) {
+        // Host leaving ends the game
+        if (game.questionTimer) clearTimeout(game.questionTimer);
+        for (const [sid] of game.players) {
+          io.to(sid).emit("game:error", "Host left the game");
+        }
+        games.delete(currentGame);
+      } else {
+        const player = game.players.get(socket.id!);
+        game.players.delete(socket.id!);
+        if (player) {
+          io.to(game.hostSocketId).emit("game:player-left", {
+            nickname: player.nickname,
+            playerCount: game.players.size,
+          });
+          for (const [sid] of game.players) {
+            io.to(sid).emit("game:player-left", {
+              nickname: player.nickname,
+              playerCount: game.players.size,
+            });
+          }
+        }
+        // Check if all players answered after this player left
+        if (game.phase === "question") {
+          const q = game.quiz.questions[game.currentQuestionIndex];
+          if (game.answers.size >= game.players.size && game.players.size > 0) {
+            if (game.questionTimer) clearTimeout(game.questionTimer);
+            processQuestionEnd(io, currentGame);
+          }
+        }
+      }
+      socket.leave(currentGame);
+      currentGame = null;
+      isHost = false;
     }
 
-    socket.on("room:create", (nickname, callback) => {
-      if (!nickname || typeof nickname !== "string") return;
-      leaveCurrentRoom();
+    socket.on("game:create", (quiz, callback) => {
+      if (!quiz || !quiz.title || !quiz.questions || quiz.questions.length === 0) return;
+      // Validate quiz
+      for (const q of quiz.questions) {
+        if (!q.text || !q.options || q.options.length < 2 || q.options.length > 4) return;
+        if (q.correctIndex < 0 || q.correctIndex >= q.options.length) return;
+        if (!q.timeLimit || q.timeLimit < 5 || q.timeLimit > 120) return;
+      }
+
+      leaveCurrentGame();
 
       const code = generateRoomCode(getActiveCodes());
-      const hostUser: RoomUser = { socketId: socket.id!, nickname: nickname.trim().slice(0, 30), isHost: true };
-      const room: RoomState = {
-        users: new Map([[socket.id!, hostUser]]),
+      const game: GameState = {
+        quiz: {
+          title: quiz.title.trim().slice(0, 100),
+          questions: quiz.questions.map((q) => ({
+            text: q.text.trim().slice(0, 500),
+            options: q.options.map((o) => o.trim().slice(0, 200)),
+            correctIndex: q.correctIndex,
+            timeLimit: q.timeLimit,
+          })),
+        },
+        phase: "lobby",
         hostId: socket.id!,
-        questions: new Map(),
-        activePoll: null,
-        questionIdCounter: 0,
-        pollIdCounter: 0,
+        hostSocketId: socket.id!,
+        players: new Map(),
+        currentQuestionIndex: 0,
+        answers: new Map(),
+        questionStartTime: 0,
+        questionTimer: null,
         createdAt: new Date(),
         lastActivity: Date.now(),
       };
-      rooms.set(code, room);
+
+      games.set(code, game);
       socket.join(code);
-      currentRoom = code;
+      currentGame = code;
+      isHost = true;
       callback(code);
-      socket.emit("room:joined", { code, isHost: true, users: [hostUser] });
+
+      socket.emit("game:lobby", {
+        code,
+        isHost: true,
+        players: [],
+        quizTitle: game.quiz.title,
+        questionCount: game.quiz.questions.length,
+      });
     });
 
-    socket.on("room:join", ({ code, nickname }) => {
-      if (!code || typeof code !== "string") return;
-      const room = rooms.get(code);
-      if (!room) { socket.emit("room:not-found"); return; }
-
-      // Leave old room first (handles room switching)
-      if (currentRoom && currentRoom !== code) {
-        leaveCurrentRoom();
+    socket.on("game:join", ({ code, nickname }) => {
+      if (!code || !nickname) return;
+      const game = games.get(code);
+      if (!game) { socket.emit("game:not-found"); return; }
+      if (game.phase !== "lobby") {
+        socket.emit("game:error", "Game already in progress");
+        return;
       }
 
-      const isHost = room.hostId === socket.id!;
-      const name = (nickname || "Participant").trim().slice(0, 30);
-      const user: RoomUser = { socketId: socket.id!, nickname: name, isHost };
-      room.users.set(socket.id!, user);
+      leaveCurrentGame();
+
+      const name = nickname.trim().slice(0, 20);
+      // Check duplicate nickname
+      for (const [, p] of game.players) {
+        if (p.nickname === name) {
+          socket.emit("game:error", "Nickname already taken");
+          return;
+        }
+      }
+
+      const player: PlayerState = {
+        socketId: socket.id!,
+        nickname: name,
+        score: 0,
+        streak: 0,
+        lastCorrect: false,
+      };
+      game.players.set(socket.id!, player);
       socket.join(code);
-      currentRoom = code;
-      touchRoom(room);
+      currentGame = code;
+      isHost = false;
 
-      const users = Array.from(room.users.values());
-      socket.emit("room:joined", { code, isHost, users });
-      if (!isHost) socket.to(code).emit("room:user-joined", user);
-      io.to(code).emit("room:user-count", room.users.size);
+      const playerNames = Array.from(game.players.values()).map((p) => p.nickname);
 
-      socket.emit("questions:list", questionsForClient(room, socket.id!));
-      if (room.activePoll) {
-        socket.emit("poll:update", pollForClient(room.activePoll, socket.id!));
+      socket.emit("game:lobby", {
+        code,
+        isHost: false,
+        players: playerNames,
+        quizTitle: game.quiz.title,
+        questionCount: game.quiz.questions.length,
+      });
+
+      // Notify others
+      io.to(game.hostSocketId).emit("game:player-joined", {
+        nickname: name,
+        playerCount: game.players.size,
+      });
+      for (const [sid] of game.players) {
+        if (sid !== socket.id!) {
+          io.to(sid).emit("game:player-joined", {
+            nickname: name,
+            playerCount: game.players.size,
+          });
+        }
       }
+
+      game.lastActivity = Date.now();
     });
 
-    socket.on("room:leave", () => {
-      leaveCurrentRoom();
-    });
+    socket.on("game:start", () => {
+      if (!currentGame || !isHost) return;
+      const game = games.get(currentGame);
+      if (!game || game.phase !== "lobby") return;
+      if (game.players.size === 0) {
+        socket.emit("game:error", "Need at least 1 player");
+        return;
+      }
 
-    // === Q&A ===
-    socket.on("question:ask", (text) => {
-      if (!currentRoom || !text || typeof text !== "string") return;
-      const room = rooms.get(currentRoom);
-      if (!room || !room.users.has(socket.id!)) return;
-      const trimmed = text.trim().slice(0, 300);
-      if (!trimmed) return;
+      // 3-2-1 countdown
+      game.phase = "starting";
+      let countdown = 3;
 
-      const q: Question = {
-        id: `q-${++room.questionIdCounter}`,
-        text: trimmed,
-        authorName: "Anonymous",
-        votes: 0,
-        votedBy: new Set(),
-        answered: false,
-        pinned: false,
-        timestamp: Date.now(),
+      const broadcastCountdown = () => {
+        io.to(game.hostSocketId).emit("game:starting", { countdown });
+        for (const [sid] of game.players) {
+          io.to(sid).emit("game:starting", { countdown });
+        }
       };
-      room.questions.set(q.id, q);
-      touchRoom(room);
-      broadcastQuestions(io, currentRoom);
+
+      broadcastCountdown();
+      const interval = setInterval(() => {
+        countdown--;
+        if (countdown <= 0) {
+          clearInterval(interval);
+          startQuestion(io, currentGame!);
+        } else {
+          broadcastCountdown();
+        }
+      }, 1000);
     });
 
-    socket.on("question:vote", (questionId) => {
-      if (!currentRoom || typeof questionId !== "string") return;
-      const room = rooms.get(currentRoom);
-      if (!room) return;
-      const q = room.questions.get(questionId);
-      if (!q) return;
+    socket.on("game:answer", (optionIndex) => {
+      if (!currentGame || isHost) return;
+      const game = games.get(currentGame);
+      if (!game || game.phase !== "question") return;
+      if (game.answers.has(socket.id!)) return; // Already answered
 
-      if (q.votedBy.has(socket.id!)) {
-        q.votedBy.delete(socket.id!);
-        q.votes--;
-      } else {
-        q.votedBy.add(socket.id!);
-        q.votes++;
-      }
-      touchRoom(room);
-      broadcastQuestions(io, currentRoom);
-    });
+      const q = game.quiz.questions[game.currentQuestionIndex];
+      if (optionIndex < 0 || optionIndex >= q.options.length) return;
 
-    socket.on("question:answer", (questionId) => {
-      if (!currentRoom) return;
-      const room = rooms.get(currentRoom);
-      if (!room || room.hostId !== socket.id!) return;
-      const q = room.questions.get(questionId);
-      if (q) { q.answered = true; touchRoom(room); broadcastQuestions(io, currentRoom); }
-    });
-
-    socket.on("question:pin", (questionId) => {
-      if (!currentRoom) return;
-      const room = rooms.get(currentRoom);
-      if (!room || room.hostId !== socket.id!) return;
-      const q = room.questions.get(questionId);
-      if (q) { q.pinned = !q.pinned; touchRoom(room); broadcastQuestions(io, currentRoom); }
-    });
-
-    socket.on("question:delete", (questionId) => {
-      if (!currentRoom) return;
-      const room = rooms.get(currentRoom);
-      if (!room || room.hostId !== socket.id!) return;
-      room.questions.delete(questionId);
-      touchRoom(room);
-      broadcastQuestions(io, currentRoom);
-    });
-
-    // === Polls ===
-    socket.on("poll:create", ({ question, options }) => {
-      if (!currentRoom) return;
-      const room = rooms.get(currentRoom);
-      if (!room || room.hostId !== socket.id!) return;
-      if (!question || !options || options.length < 2 || options.length > 6) return;
-
-      room.activePoll = {
-        id: `poll-${++room.pollIdCounter}`,
-        question: question.trim().slice(0, 200),
-        options: options.map((o: string) => o.trim().slice(0, 100)),
-        votes: new Map(),
-        active: true,
+      game.answers.set(socket.id!, {
+        optionIndex,
         timestamp: Date.now(),
-      };
-      touchRoom(room);
-      broadcastPoll(io, currentRoom);
-    });
+      });
 
-    socket.on("poll:vote", (optionIndex) => {
-      if (!currentRoom || typeof optionIndex !== "number") return;
-      const room = rooms.get(currentRoom);
-      if (!room || !room.activePoll || !room.activePoll.active) return;
-      if (optionIndex < 0 || optionIndex >= room.activePoll.options.length) return;
-
-      room.activePoll.votes.set(socket.id!, optionIndex);
-      touchRoom(room);
-      broadcastPoll(io, currentRoom);
-    });
-
-    socket.on("poll:end", () => {
-      if (!currentRoom) return;
-      const room = rooms.get(currentRoom);
-      if (!room || room.hostId !== socket.id! || !room.activePoll) return;
-
-      room.activePoll.active = false;
-      for (const [socketId] of room.users) {
-        io.to(socketId).emit("poll:ended", pollForClient(room.activePoll, socketId));
+      // Broadcast answer count
+      const count = game.answers.size;
+      io.to(game.hostSocketId).emit("game:answer-count", count);
+      for (const [sid] of game.players) {
+        io.to(sid).emit("game:answer-count", count);
       }
-      room.activePoll = null;
-      touchRoom(room);
+
+      // If all players answered, end question early
+      if (count >= game.players.size) {
+        if (game.questionTimer) clearTimeout(game.questionTimer);
+        processQuestionEnd(io, currentGame);
+      }
     });
 
-    // === Disconnect ===
+    socket.on("game:next", () => {
+      if (!currentGame || !isHost) return;
+      const game = games.get(currentGame);
+      if (!game || (game.phase !== "results" && game.phase !== "leaderboard")) return;
+
+      if (game.phase === "results") {
+        // Show leaderboard
+        game.phase = "leaderboard";
+        for (const [sid] of game.players) {
+          io.to(sid).emit("game:leaderboard", {
+            rankings: getLeaderboard(game, sid),
+            questionIndex: game.currentQuestionIndex,
+            totalQuestions: game.quiz.questions.length,
+          });
+        }
+        io.to(game.hostSocketId).emit("game:leaderboard", {
+          rankings: getLeaderboard(game, game.hostSocketId),
+          questionIndex: game.currentQuestionIndex,
+          totalQuestions: game.quiz.questions.length,
+        });
+      } else if (game.phase === "leaderboard") {
+        game.currentQuestionIndex++;
+        if (game.currentQuestionIndex >= game.quiz.questions.length) {
+          // Game finished
+          game.phase = "finished";
+          for (const [sid] of game.players) {
+            io.to(sid).emit("game:finished", {
+              rankings: getLeaderboard(game, sid),
+            });
+          }
+          io.to(game.hostSocketId).emit("game:finished", {
+            rankings: getLeaderboard(game, game.hostSocketId),
+          });
+        } else {
+          startQuestion(io, currentGame);
+        }
+      }
+    });
+
+    socket.on("game:leave", () => {
+      leaveCurrentGame();
+    });
+
+    // Host re-requests lobby state after page navigation
+    socket.on("game:sync", () => {
+      if (!currentGame || !isHost) return;
+      const game = games.get(currentGame);
+      if (!game) return;
+      const playerNames = Array.from(game.players.values()).map((p) => p.nickname);
+      socket.emit("game:lobby", {
+        code: currentGame,
+        isHost: true,
+        players: playerNames,
+        quizTitle: game.quiz.title,
+        questionCount: game.quiz.questions.length,
+      });
+    });
+
     socket.on("disconnect", () => {
-      leaveCurrentRoom();
+      leaveCurrentGame();
     });
   });
 
