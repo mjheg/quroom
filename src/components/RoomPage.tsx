@@ -20,6 +20,7 @@ export default function RoomPage({ code }: RoomPageProps) {
   const [userCount, setUserCount] = useState(0);
   const [questions, setQuestions] = useState<QuestionDTO[]>([]);
   const [activePoll, setActivePoll] = useState<PollDTO | null>(null);
+  const [pollHistory, setPollHistory] = useState<PollDTO[]>([]);
   const [showPollCreator, setShowPollCreator] = useState(false);
   const [copied, setCopied] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
@@ -49,7 +50,11 @@ export default function RoomPage({ code }: RoomPageProps) {
     }
     function onQuestions(qs: QuestionDTO[]) { if (mountedRef.current) setQuestions(qs); }
     function onPollUpdate(poll: PollDTO) { if (mountedRef.current) setActivePoll(poll); }
-    function onPollEnded(poll: PollDTO) { if (mountedRef.current) setActivePoll(poll); }
+    function onPollEnded(poll: PollDTO) {
+      if (!mountedRef.current) return;
+      setActivePoll(poll);
+      setPollHistory(prev => [...prev, poll]);
+    }
     function onHostTransferred() {
       if (!mountedRef.current) return;
       setIsHost(true);
@@ -129,6 +134,10 @@ export default function RoomPage({ code }: RoomPageProps) {
     setShowPollCreator(false);
   }, []);
 
+  const handleDismissPoll = useCallback(() => {
+    setActivePoll(null);
+  }, []);
+
   function copyLink() {
     navigator.clipboard.writeText(`${window.location.origin}/room/${code}`);
     setCopied(true);
@@ -190,11 +199,12 @@ export default function RoomPage({ code }: RoomPageProps) {
               isHost={isHost}
               onVote={handlePollVote}
               onEnd={handleEndPoll}
+              onDismiss={handleDismissPoll}
             />
           )}
 
-          {/* Host controls */}
-          {isHost && !activePoll && (
+          {/* Host controls — show when no active poll or poll ended */}
+          {isHost && (!activePoll || !activePoll.active) && !showPollCreator && (
             <button
               onClick={() => setShowPollCreator(true)}
               className="w-full px-4 py-2.5 bg-slate-900 border border-slate-800 hover:border-violet-500/50
@@ -204,12 +214,32 @@ export default function RoomPage({ code }: RoomPageProps) {
             </button>
           )}
 
-          {/* Poll creator modal */}
+          {/* Poll creator */}
           {showPollCreator && (
             <PollCreator
               onCreate={handleCreatePoll}
               onCancel={() => setShowPollCreator(false)}
             />
+          )}
+
+          {/* Poll history */}
+          {pollHistory.length > 0 && !activePoll && (
+            <details className="group">
+              <summary className="text-slate-500 text-sm cursor-pointer hover:text-slate-300 transition-colors">
+                Past polls ({pollHistory.length})
+              </summary>
+              <div className="mt-3 space-y-3">
+                {pollHistory.map((poll) => (
+                  <PollView
+                    key={poll.id}
+                    poll={poll}
+                    isHost={false}
+                    onVote={() => {}}
+                    onEnd={() => {}}
+                  />
+                ))}
+              </div>
+            </details>
           )}
 
           {/* Questions */}
