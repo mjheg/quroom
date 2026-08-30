@@ -24,7 +24,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           rel="stylesheet"
         />
       </head>
-      <body className="bg-[#0a0015] text-white min-h-dvh font-[Poppins,sans-serif] overflow-hidden">
+      <body className="bg-[#0a0015] text-white min-h-dvh font-[Poppins,sans-serif] overflow-x-hidden">
         {children}
       </body>
     </html>

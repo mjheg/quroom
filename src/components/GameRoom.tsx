@@ -199,7 +199,7 @@ export default function GameRoom({ code }: GameRoomProps) {
 
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.2 }} className="text-center">
           <h2 className="text-2xl font-extrabold">{quizTitle}</h2>
-          <p className="text-white/40 mt-1 font-medium">{questionCount} questions</p>
+          <p className="text-white/40 mt-1 font-medium">{questionCount} question{questionCount !== 1 ? "s" : ""}</p>
         </motion.div>
 
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3 }}
