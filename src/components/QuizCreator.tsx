@@ -3,16 +3,17 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { resetSocket } from "@/lib/socket";
+import { motion, AnimatePresence } from "framer-motion";
+import { Plus, Trash2, ArrowUp, ArrowDown, Clock, Play, X, Triangle, Diamond, Circle, Square } from "lucide-react";
 import type { QuizQuestion } from "@/types";
 
 const TIME_OPTIONS = [5, 10, 15, 20, 30, 60];
-const ANSWER_COLORS = [
-  { bg: "bg-red-600", hover: "hover:bg-red-500", border: "border-red-500" },
-  { bg: "bg-blue-600", hover: "hover:bg-blue-500", border: "border-blue-500" },
-  { bg: "bg-yellow-600", hover: "hover:bg-yellow-500", border: "border-yellow-500" },
-  { bg: "bg-green-600", hover: "hover:bg-green-500", border: "border-green-500" },
+const ANSWER_STYLES = [
+  { bg: "bg-[#E21B3C]", border: "border-[#E21B3C]", icon: Triangle, label: "A" },
+  { bg: "bg-[#1368CE]", border: "border-[#1368CE]", icon: Diamond, label: "B" },
+  { bg: "bg-[#D89E00]", border: "border-[#D89E00]", icon: Circle, label: "C" },
+  { bg: "bg-[#26890C]", border: "border-[#26890C]", icon: Square, label: "D" },
 ];
-const SHAPES = ["\u25B2", "\u25C6", "\u25CF", "\u25A0"]; // triangle, diamond, circle, square
 
 interface QuestionDraft {
   text: string;
@@ -33,9 +34,7 @@ export default function QuizCreator() {
   const [error, setError] = useState("");
 
   function updateQuestion(index: number, updates: Partial<QuestionDraft>) {
-    setQuestions((prev) =>
-      prev.map((q, i) => (i === index ? { ...q, ...updates } : q))
-    );
+    setQuestions((prev) => prev.map((q, i) => (i === index ? { ...q, ...updates } : q)));
   }
 
   function updateOption(qIndex: number, optIndex: number, value: string) {
@@ -49,9 +48,7 @@ export default function QuizCreator() {
     );
   }
 
-  function addQuestion() {
-    setQuestions((prev) => [...prev, emptyQuestion()]);
-  }
+  function addQuestion() { setQuestions((prev) => [...prev, emptyQuestion()]); }
 
   function removeQuestion(index: number) {
     if (questions.length <= 1) return;
@@ -84,24 +81,17 @@ export default function QuizCreator() {
   function handleCreate() {
     const err = validate();
     if (err) { setError(err); return; }
-
     setLoading(true);
     setError("");
 
     const cleanedQuestions: QuizQuestion[] = questions.map((q) => {
       const validOptions = q.options.filter((o) => o.trim());
-      let correctIndex = q.correctIndex;
-      // Adjust if options were removed
-      if (correctIndex >= validOptions.length) correctIndex = 0;
-      // Map original correct to filtered position
       const originalCorrect = q.options[q.correctIndex]?.trim();
       const mappedIndex = validOptions.findIndex((o) => o.trim() === originalCorrect);
-      if (mappedIndex >= 0) correctIndex = mappedIndex;
-
       return {
         text: q.text.trim(),
         options: validOptions.map((o) => o.trim()),
-        correctIndex,
+        correctIndex: mappedIndex >= 0 ? mappedIndex : 0,
         timeLimit: q.timeLimit,
       };
     });
@@ -112,152 +102,193 @@ export default function QuizCreator() {
       sessionStorage.setItem("quroom-host", "true");
       router.push(`/room/${code}`);
     });
-
-    setTimeout(() => {
-      setLoading(false);
-      setError("Connection failed. Try again.");
-    }, 10000);
+    setTimeout(() => { setLoading(false); setError("Connection failed. Try again."); }, 10000);
   }
 
   return (
-    <main className="min-h-screen p-4">
-      <div className="max-w-2xl mx-auto space-y-6">
+    <main className="min-h-dvh overflow-auto relative">
+      <div className="fixed inset-0 pointer-events-none">
+        <div className="absolute -top-40 -right-40 w-96 h-96 bg-violet-600/15 rounded-full blur-[120px]" />
+        <div className="absolute -bottom-40 -left-40 w-80 h-80 bg-fuchsia-600/10 rounded-full blur-[120px]" />
+      </div>
+
+      <div className="max-w-2xl mx-auto p-4 pb-32 relative z-10">
         {/* Header */}
-        <div className="flex items-center justify-between">
-          <h1 className="text-3xl font-black">
-            Qu<span className="text-violet-400">Room</span>
-            <span className="text-slate-500 text-lg font-normal ml-3">Create Quiz</span>
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="flex items-center justify-between mb-6"
+        >
+          <h1 className="text-2xl font-black">
+            Qu<span className="text-transparent bg-clip-text bg-gradient-to-r from-violet-400 to-fuchsia-400">Room</span>
+            <span className="text-white/30 text-base font-semibold ml-3">Create Quiz</span>
           </h1>
           <button
             onClick={() => router.push("/")}
-            className="text-slate-500 hover:text-slate-300 text-sm transition-colors"
+            className="p-2 hover:bg-white/10 rounded-xl transition-colors"
           >
-            Cancel
+            <X className="w-5 h-5 text-white/40" />
           </button>
-        </div>
+        </motion.div>
 
         {/* Title */}
-        <input
+        <motion.input
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
           type="text"
-          placeholder="Quiz title (e.g. Science Test Chapter 3)"
+          placeholder="Quiz title..."
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           maxLength={100}
-          className="w-full px-5 py-4 bg-slate-900 border border-slate-800 rounded-2xl
-                     focus:outline-none focus:border-violet-500 text-xl font-semibold"
+          className="w-full px-5 py-4 bg-white/5 border border-white/10 rounded-2xl
+                     focus:outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20
+                     text-xl font-bold placeholder:text-white/20 transition-all mb-6"
         />
 
         {/* Questions */}
-        {questions.map((q, qi) => (
-          <div key={qi} className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <span className="text-violet-400 font-bold text-sm">
-                Question {qi + 1} of {questions.length}
-              </span>
-              <div className="flex items-center gap-2">
-                {/* Time limit */}
-                <select
-                  value={q.timeLimit}
-                  onChange={(e) => updateQuestion(qi, { timeLimit: Number(e.target.value) })}
-                  className="px-3 py-1.5 bg-slate-800 border border-slate-700 rounded-lg text-sm
-                             focus:outline-none focus:border-violet-500"
-                >
-                  {TIME_OPTIONS.map((t) => (
-                    <option key={t} value={t}>
-                      {t}s
-                    </option>
-                  ))}
-                </select>
-                {/* Move buttons */}
-                <button
-                  onClick={() => moveQuestion(qi, -1)}
-                  disabled={qi === 0}
-                  className="px-2 py-1 text-slate-500 hover:text-white disabled:opacity-30 text-sm"
-                >
-                  ↑
-                </button>
-                <button
-                  onClick={() => moveQuestion(qi, 1)}
-                  disabled={qi === questions.length - 1}
-                  className="px-2 py-1 text-slate-500 hover:text-white disabled:opacity-30 text-sm"
-                >
-                  ↓
-                </button>
-                {questions.length > 1 && (
-                  <button
-                    onClick={() => removeQuestion(qi)}
-                    className="px-2 py-1 text-red-400 hover:text-red-300 text-sm"
-                  >
-                    Delete
+        <AnimatePresence mode="popLayout">
+          {questions.map((q, qi) => (
+            <motion.div
+              key={qi}
+              layout
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              transition={{ duration: 0.3 }}
+              className="bg-white/5 border border-white/10 rounded-3xl p-5 space-y-4 mb-4"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-violet-400 font-extrabold text-sm tracking-wide">
+                  Q{qi + 1} / {questions.length}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1 px-3 py-1.5 bg-white/5 rounded-xl">
+                    <Clock className="w-3.5 h-3.5 text-white/40" />
+                    <select
+                      value={q.timeLimit}
+                      onChange={(e) => updateQuestion(qi, { timeLimit: Number(e.target.value) })}
+                      className="bg-transparent text-sm font-semibold focus:outline-none cursor-pointer"
+                    >
+                      {TIME_OPTIONS.map((t) => (
+                        <option key={t} value={t} className="bg-slate-900">{t}s</option>
+                      ))}
+                    </select>
+                  </div>
+                  <button onClick={() => moveQuestion(qi, -1)} disabled={qi === 0}
+                    className="p-1.5 hover:bg-white/10 rounded-lg disabled:opacity-20 transition-all">
+                    <ArrowUp className="w-4 h-4" />
                   </button>
-                )}
-              </div>
-            </div>
-
-            {/* Question text */}
-            <textarea
-              placeholder="Type your question..."
-              value={q.text}
-              onChange={(e) => updateQuestion(qi, { text: e.target.value })}
-              maxLength={500}
-              rows={2}
-              className="w-full px-4 py-3 bg-slate-800 border border-slate-700 rounded-xl
-                         focus:outline-none focus:border-violet-500 resize-none"
-            />
-
-            {/* Options */}
-            <div className="grid grid-cols-2 gap-3">
-              {q.options.map((opt, oi) => (
-                <div
-                  key={oi}
-                  className={`flex items-center gap-2 p-3 rounded-xl border-2 transition-all cursor-pointer ${
-                    q.correctIndex === oi
-                      ? `${ANSWER_COLORS[oi].border} bg-slate-800`
-                      : "border-slate-700 bg-slate-800/50"
-                  }`}
-                  onClick={() => updateQuestion(qi, { correctIndex: oi })}
-                >
-                  <span className={`text-lg ${q.correctIndex === oi ? "opacity-100" : "opacity-40"}`}>
-                    {q.correctIndex === oi ? "\u2713" : SHAPES[oi]}
-                  </span>
-                  <input
-                    type="text"
-                    placeholder={`Option ${oi + 1}`}
-                    value={opt}
-                    onChange={(e) => { e.stopPropagation(); updateOption(qi, oi, e.target.value); }}
-                    onClick={(e) => e.stopPropagation()}
-                    maxLength={200}
-                    className="flex-1 bg-transparent focus:outline-none text-sm"
-                  />
+                  <button onClick={() => moveQuestion(qi, 1)} disabled={qi === questions.length - 1}
+                    className="p-1.5 hover:bg-white/10 rounded-lg disabled:opacity-20 transition-all">
+                    <ArrowDown className="w-4 h-4" />
+                  </button>
+                  {questions.length > 1 && (
+                    <button onClick={() => removeQuestion(qi)}
+                      className="p-1.5 hover:bg-red-500/20 text-red-400 rounded-lg transition-all">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
-              ))}
-            </div>
-            <p className="text-slate-600 text-xs">Click an option to mark it as correct</p>
-          </div>
-        ))}
+              </div>
+
+              <textarea
+                placeholder="Type your question..."
+                value={q.text}
+                onChange={(e) => updateQuestion(qi, { text: e.target.value })}
+                maxLength={500}
+                rows={2}
+                className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-2xl
+                           focus:outline-none focus:border-violet-500 resize-none text-lg
+                           placeholder:text-white/20 transition-all"
+              />
+
+              <div className="grid grid-cols-2 gap-3">
+                {q.options.map((opt, oi) => {
+                  const style = ANSWER_STYLES[oi];
+                  const isCorrect = q.correctIndex === oi;
+                  const Icon = style.icon;
+                  return (
+                    <motion.div
+                      key={oi}
+                      whileTap={{ scale: 0.97 }}
+                      className={`flex items-center gap-2 p-3 rounded-2xl border-2 transition-all cursor-pointer ${
+                        isCorrect
+                          ? `${style.border} bg-white/10`
+                          : "border-white/10 bg-white/5 hover:bg-white/8"
+                      }`}
+                      onClick={() => updateQuestion(qi, { correctIndex: oi })}
+                    >
+                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        isCorrect ? style.bg : "bg-white/10"
+                      }`}>
+                        <Icon className="w-4 h-4 text-white" fill={isCorrect ? "white" : "none"} />
+                      </div>
+                      <input
+                        type="text"
+                        placeholder={`Option ${style.label}`}
+                        value={opt}
+                        onChange={(e) => { e.stopPropagation(); updateOption(qi, oi, e.target.value); }}
+                        onClick={(e) => e.stopPropagation()}
+                        maxLength={200}
+                        className="flex-1 bg-transparent focus:outline-none text-sm font-medium
+                                   placeholder:text-white/20"
+                      />
+                      {isCorrect && (
+                        <span className="text-xs font-bold text-green-400 shrink-0">✓</span>
+                      )}
+                    </motion.div>
+                  );
+                })}
+              </div>
+              <p className="text-white/20 text-xs font-medium">Tap an option to mark as correct</p>
+            </motion.div>
+          ))}
+        </AnimatePresence>
 
         {/* Add question */}
-        <button
+        <motion.button
           onClick={addQuestion}
-          className="w-full px-4 py-4 bg-slate-900/50 border-2 border-dashed border-slate-700
-                     hover:border-violet-500/50 rounded-2xl text-slate-400 hover:text-violet-300
-                     transition-colors font-semibold"
+          whileHover={{ scale: 1.01 }}
+          whileTap={{ scale: 0.99 }}
+          className="w-full px-4 py-4 border-2 border-dashed border-white/10
+                     hover:border-violet-500/50 rounded-3xl text-white/30 hover:text-violet-300
+                     transition-all font-bold flex items-center justify-center gap-2 mb-6"
         >
-          + Add question
-        </button>
+          <Plus className="w-5 h-5" />
+          Add question
+        </motion.button>
 
         {/* Error */}
-        {error && <p className="text-red-400 text-sm text-center">{error}</p>}
+        <AnimatePresence>
+          {error && (
+            <motion.p
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              className="text-red-400 text-sm text-center font-medium mb-4"
+            >
+              {error}
+            </motion.p>
+          )}
+        </AnimatePresence>
+      </div>
 
-        {/* Create button */}
-        <button
-          onClick={handleCreate}
-          disabled={loading}
-          className="w-full px-6 py-4 bg-violet-600 hover:bg-violet-500 rounded-2xl font-bold
-                     text-xl disabled:opacity-50 transition-colors"
-        >
-          {loading ? "Creating..." : `Start Game (${questions.length} question${questions.length !== 1 ? "s" : ""})`}
-        </button>
+      {/* Sticky bottom bar */}
+      <div className="fixed bottom-0 inset-x-0 p-4 bg-gradient-to-t from-[#0a0015] via-[#0a0015] to-transparent z-20">
+        <div className="max-w-2xl mx-auto">
+          <motion.button
+            onClick={handleCreate}
+            disabled={loading}
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.98 }}
+            className="btn-3d w-full px-6 py-4 bg-gradient-to-r from-violet-600 to-fuchsia-600
+                       rounded-2xl font-extrabold text-xl disabled:opacity-50 transition-colors
+                       flex items-center justify-center gap-3"
+          >
+            <Play className="w-5 h-5" fill="white" />
+            {loading ? "Creating..." : `Start Game · ${questions.length} question${questions.length !== 1 ? "s" : ""}`}
+          </motion.button>
+        </div>
       </div>
     </main>
   );
