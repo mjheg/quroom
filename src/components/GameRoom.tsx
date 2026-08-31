@@ -4,8 +4,9 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { getSocket, resetSocket } from "@/lib/socket";
 import { motion, AnimatePresence } from "framer-motion";
-import { Copy, LogOut, Users, Crown, Check, X as XIcon, Flame, ChevronRight, Home, RotateCcw, Triangle, Diamond, Circle, Square } from "lucide-react";
+import { Copy, LogOut, Users, Crown, Check, X as XIcon, Flame, ChevronRight, Home, RotateCcw, Triangle, Diamond, Circle, Square, Volume2, VolumeX } from "lucide-react";
 import confetti from "canvas-confetti";
+import { getSoundManager } from "@/lib/sounds";
 import type { GamePhase, GameQuestionDTO, QuestionResultDTO, LeaderboardEntry } from "@/types";
 
 const ANSWER_STYLES = [
@@ -60,6 +61,7 @@ export default function GameRoom({ code }: GameRoomProps) {
   const [result, setResult] = useState<QuestionResultDTO | null>(null);
   const [rankings, setRankings] = useState<LeaderboardEntry[]>([]);
   const [copied, setCopied] = useState(false);
+  const [muted, setMuted] = useState(false);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -78,6 +80,8 @@ export default function GameRoom({ code }: GameRoomProps) {
       setConnected(true); setPhase("lobby"); setIsHost(data.isHost);
       setPlayers(data.players); setPlayerCount(data.players.length);
       setQuizTitle(data.quizTitle); setQuestionCount(data.questionCount);
+      getSoundManager().preload();
+      getSoundManager().playBgm("lobby", 0.2);
     });
     socket.on("game:player-joined", ({ nickname, playerCount: c }) => {
       if (!mountedRef.current) return;
@@ -90,11 +94,15 @@ export default function GameRoom({ code }: GameRoomProps) {
     socket.on("game:starting", ({ countdown: c }) => {
       if (!mountedRef.current) return;
       setPhase("starting"); setCountdown(c);
+      const sm = getSoundManager();
+      sm.stopBgm();
+      if (c === 3) sm.play("countdown", 0.5);
     });
     socket.on("game:question", (data) => {
       if (!mountedRef.current) return;
       setPhase("question"); setQuestion(data); setSelectedAnswer(null);
       setAnswerCount(0); setTimeLeft(data.timeLimit);
+      getSoundManager().playBgm("thinking", 0.25);
       if (timerRef.current) clearInterval(timerRef.current);
       const start = Date.now();
       timerRef.current = setInterval(() => {
@@ -108,15 +116,24 @@ export default function GameRoom({ code }: GameRoomProps) {
       if (!mountedRef.current) return;
       if (timerRef.current) clearInterval(timerRef.current);
       setPhase("results"); setResult(data);
-      if (data.playerResult.correct) fireConfetti();
+      const sm = getSoundManager();
+      sm.stopBgm();
+      if (data.playerResult.correct) {
+        sm.play("correct", 0.6);
+        fireConfetti();
+      } else if (data.playerResult.answered) {
+        sm.play("wrong", 0.4);
+      }
     });
     socket.on("game:leaderboard", (data) => {
       if (!mountedRef.current) return;
       setPhase("leaderboard"); setRankings(data.rankings);
+      getSoundManager().play("drumroll", 0.4);
     });
     socket.on("game:finished", (data) => {
       if (!mountedRef.current) return;
       setPhase("finished"); setRankings(data.rankings);
+      getSoundManager().play("victory", 0.5);
       fireConfetti();
     });
     socket.on("game:not-found", () => { if (mountedRef.current) setError("Game not found"); });
@@ -128,6 +145,7 @@ export default function GameRoom({ code }: GameRoomProps) {
     return () => {
       mountedRef.current = false;
       if (timerRef.current) clearInterval(timerRef.current);
+      getSoundManager().stopAll();
       socket.off("game:lobby"); socket.off("game:player-joined");
       socket.off("game:player-left"); socket.off("game:starting");
       socket.off("game:question"); socket.off("game:answer-count");
@@ -145,8 +163,13 @@ export default function GameRoom({ code }: GameRoomProps) {
   }, [selectedAnswer]);
   const handleNext = useCallback(() => { getSocket().emit("game:next"); }, []);
   function handleLeave() {
+    getSoundManager().stopAll();
     getSocket().emit("game:leave"); resetSocket();
     sessionStorage.removeItem("quroom-host"); router.push("/");
+  }
+  function toggleMute() {
+    const newMuted = getSoundManager().toggleMute();
+    setMuted(newMuted);
   }
   function copyCode() {
     navigator.clipboard.writeText(code);
@@ -180,9 +203,14 @@ export default function GameRoom({ code }: GameRoomProps) {
       </div>
       <header className="flex items-center justify-between px-4 py-3 relative z-10">
         <h1 className="font-black text-lg">Qu<span className="text-violet-400">Room</span></h1>
-        <button onClick={handleLeave} className="flex items-center gap-1.5 text-white/40 hover:text-white/70 text-sm transition-colors">
-          <LogOut className="w-4 h-4" /> Leave
-        </button>
+        <div className="flex items-center gap-3">
+          <button onClick={toggleMute} className="text-white/40 hover:text-white/70 transition-colors">
+            {muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+          </button>
+          <button onClick={handleLeave} className="flex items-center gap-1.5 text-white/40 hover:text-white/70 text-sm transition-colors">
+            <LogOut className="w-4 h-4" /> Leave
+          </button>
+        </div>
       </header>
       <div className="flex-1 flex flex-col items-center justify-center p-6 gap-8 relative z-10">
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="text-center space-y-2">
@@ -271,7 +299,12 @@ export default function GameRoom({ code }: GameRoomProps) {
           <motion.span key={timeLeft} className={`text-3xl font-black ${urgent ? "text-red-400 animate-count-pulse" : "text-white"}`}>
             {timeLeft}
           </motion.span>
-          <span className="text-white/40 text-sm font-bold">{answerCount} answered</span>
+          <div className="flex items-center gap-2">
+            <button onClick={toggleMute} className="text-white/30 hover:text-white/60 transition-colors">
+              {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+            <span className="text-white/40 text-sm font-bold">{answerCount} answered</span>
+          </div>
         </div>
         {/* Question */}
         <div className="flex-1 flex items-center justify-center p-6">
