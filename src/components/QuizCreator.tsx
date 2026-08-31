@@ -29,6 +29,9 @@ function emptyQuestion(type: QuestionType = "multiple"): QuestionDraft {
   if (type === "truefalse") {
     return { text: "", type: "truefalse", imageUrl: "", options: ["O", "X"], correctIndex: 0, timeLimit: 15 };
   }
+  if (type === "shortanswer") {
+    return { text: "", type: "shortanswer", imageUrl: "", options: [""], correctIndex: 0, timeLimit: 30 };
+  }
   return { text: "", type: "multiple", imageUrl: "", options: ["", "", "", ""], correctIndex: 0, timeLimit: 20 };
 }
 
@@ -38,6 +41,7 @@ export default function QuizCreator() {
   const [title, setTitle] = useState("");
   const [questions, setQuestions] = useState<QuestionDraft[]>([emptyQuestion()]);
   const [loading, setLoading] = useState(false);
+  const [maxPlayers, setMaxPlayers] = useState(0); // 0 = unlimited
   const [error, setError] = useState("");
   const [savedQuizzes, setSavedQuizzes] = useState<SavedQuiz[]>([]);
   const [showLibrary, setShowLibrary] = useState(false);
@@ -80,7 +84,7 @@ export default function QuizCreator() {
     setSavedQuizzes(getSavedQuizzes());
     setError("");
     // Brief success feedback
-    setError("Saved!");
+    setError("저장됨!");
     setTimeout(() => setError(""), 1500);
   }
 
@@ -146,14 +150,14 @@ export default function QuizCreator() {
   }
 
   function validate(): string | null {
-    if (!title.trim()) return "Enter a quiz title";
+    if (!title.trim()) return "퀴즈 제목을 입력하세요";
     for (let i = 0; i < questions.length; i++) {
       const q = questions[i];
-      if (!q.text.trim()) return `Question ${i + 1}: enter question text`;
+      if (!q.text.trim()) return `${i + 1}번 문제: 질문을 입력하세요`;
       const filled = q.options.filter((o) => o.trim());
-      if (filled.length < 2) return `Question ${i + 1}: need at least 2 options`;
+      if (filled.length < 2) return `${i + 1}번 문제: 최소 2개의 보기가 필요합니다`;
       if (!q.options[q.correctIndex]?.trim())
-        return `Question ${i + 1}: correct answer option is empty`;
+        return `${i + 1}번 문제: 정답 보기가 비어있습니다`;
     }
     return null;
   }
@@ -201,11 +205,11 @@ export default function QuizCreator() {
 
     const socket = resetSocket();
     socket.connect();
-    socket.emit("game:create", { title: title.trim(), questions: cleanedQuestions }, (code) => {
+    socket.emit("game:create", { title: title.trim(), questions: cleanedQuestions, maxPlayers }, (code) => {
       sessionStorage.setItem("quroom-host", "true");
       router.push(`/room/${code}`);
     });
-    setTimeout(() => { setLoading(false); setError("Connection failed. Try again."); }, 10000);
+    setTimeout(() => { setLoading(false); setError("연결 실패. 다시 시도하세요."); }, 10000);
   }
 
   return (
@@ -225,15 +229,15 @@ export default function QuizCreator() {
           <h1 className="text-2xl font-black">
             Qu<span className="text-transparent bg-clip-text bg-gradient-to-r from-violet-400 to-fuchsia-400">Room</span>
             <span className="text-white/30 text-base font-semibold ml-3">
-              {editingId ? "Edit Quiz" : "Create Quiz"}
+              {editingId ? "퀴즈 수정" : "퀴즈 만들기"}
             </span>
           </h1>
           <div className="flex items-center gap-2">
-            <button onClick={handleSave} title="Save quiz"
+            <button onClick={handleSave} title="퀴즈 저장"
               className="p-2 hover:bg-white/10 rounded-xl transition-colors text-white/40 hover:text-violet-400">
               <Save className="w-5 h-5" />
             </button>
-            <button onClick={() => setShowLibrary(!showLibrary)} title="My quizzes"
+            <button onClick={() => setShowLibrary(!showLibrary)} title="내 퀴즈"
               className={`p-2 rounded-xl transition-colors ${showLibrary ? "bg-violet-500/20 text-violet-400" : "hover:bg-white/10 text-white/40"}`}>
               <FolderOpen className="w-5 h-5" />
             </button>
@@ -255,10 +259,10 @@ export default function QuizCreator() {
             >
               <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3">
                 <h3 className="text-sm font-bold text-white/40 flex items-center gap-2">
-                  <FolderOpen className="w-4 h-4" /> My Saved Quizzes
+                  <FolderOpen className="w-4 h-4" /> 저장된 퀴즈
                 </h3>
                 {savedQuizzes.length === 0 ? (
-                  <p className="text-white/20 text-sm text-center py-4">No saved quizzes yet</p>
+                  <p className="text-white/20 text-sm text-center py-4">저장된 퀴즈가 없습니다</p>
                 ) : (
                   savedQuizzes.map((quiz) => (
                     <div key={quiz.id}
@@ -296,7 +300,7 @@ export default function QuizCreator() {
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           type="text"
-          placeholder="Quiz title..."
+          placeholder="퀴즈 제목..."
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           maxLength={100}
@@ -324,17 +328,21 @@ export default function QuizCreator() {
                   </span>
                   <button
                     onClick={() => {
-                      const newType = q.type === "multiple" ? "truefalse" : "multiple";
-                      const newOpts = newType === "truefalse" ? ["O", "X"] : ["", "", "", ""];
-                      updateQuestion(qi, { type: newType, options: newOpts, correctIndex: 0 });
+                      const cycle: QuestionType[] = ["multiple", "truefalse", "shortanswer"];
+                      const idx = cycle.indexOf(q.type);
+                      const newType = cycle[(idx + 1) % cycle.length];
+                      const draft = emptyQuestion(newType);
+                      updateQuestion(qi, { type: newType, options: draft.options, correctIndex: 0, timeLimit: draft.timeLimit });
                     }}
                     className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
                       q.type === "truefalse"
                         ? "bg-blue-500/20 text-blue-400 border border-blue-500/30"
-                        : "bg-white/5 text-white/40 border border-white/10 hover:text-white/60"
+                        : q.type === "shortanswer"
+                          ? "bg-green-500/20 text-green-400 border border-green-500/30"
+                          : "bg-white/5 text-white/40 border border-white/10 hover:text-white/60"
                     }`}
                   >
-                    {q.type === "truefalse" ? "O/X" : "ABC"}
+                    {q.type === "truefalse" ? "O/X" : q.type === "shortanswer" ? "단답형" : "ABC"}
                   </button>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -368,7 +376,7 @@ export default function QuizCreator() {
               </div>
 
               <textarea
-                placeholder="Type your question..."
+                placeholder="질문을 입력하세요..."
                 value={q.text}
                 onChange={(e) => updateQuestion(qi, { text: e.target.value })}
                 maxLength={500}
@@ -383,7 +391,7 @@ export default function QuizCreator() {
                 <ImagePlus className="w-4 h-4 text-white/30 shrink-0" />
                 <input
                   type="url"
-                  placeholder="Image URL (optional)"
+                  placeholder="이미지 URL (선택사항)"
                   value={q.imageUrl}
                   onChange={(e) => updateQuestion(qi, { imageUrl: e.target.value })}
                   className="flex-1 px-3 py-2 bg-white/5 border border-white/10 rounded-xl
@@ -402,7 +410,40 @@ export default function QuizCreator() {
                 </div>
               )}
 
-              {q.type === "truefalse" ? (
+              {q.type === "shortanswer" ? (
+                /* Short answer */
+                <div className="space-y-2">
+                  {q.options.map((opt, oi) => (
+                    <div key={oi} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        placeholder={oi === 0 ? "정답 (필수)" : "대체 정답 (선택)"}
+                        value={opt}
+                        onChange={(e) => updateOption(qi, oi, e.target.value)}
+                        className="flex-1 px-4 py-3 bg-white/5 border border-green-500/30 rounded-xl
+                                   focus:outline-none focus:border-green-500 text-sm font-medium
+                                   placeholder:text-white/20"
+                      />
+                      {oi > 0 && (
+                        <button onClick={() => {
+                          const newOpts = q.options.filter((_, i) => i !== oi);
+                          setQuestions((prev) => prev.map((qq, i) => i === qi ? { ...qq, options: newOpts } : qq));
+                        }} className="p-1.5 text-red-400/50 hover:text-red-400">
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  {q.options.length < 5 && (
+                    <button onClick={() => {
+                      const newOpts = [...q.options, ""];
+                      setQuestions((prev) => prev.map((qq, i) => i === qi ? { ...qq, options: newOpts } : qq));
+                    }} className="text-green-400/60 hover:text-green-400 text-xs font-bold">
+                      + 대체 정답 추가
+                    </button>
+                  )}
+                </div>
+              ) : q.type === "truefalse" ? (
                 /* O/X options */
                 <div className="grid grid-cols-2 gap-3">
                   {[{ label: "O", color: "bg-blue-600", border: "border-blue-500" }, { label: "X", color: "bg-red-600", border: "border-red-500" }].map((opt, oi) => {
@@ -421,7 +462,7 @@ export default function QuizCreator() {
                         }`}>
                           {opt.label}
                         </span>
-                        {isCorrect && <span className="text-green-400 font-bold text-sm">✓ Correct</span>}
+                        {isCorrect && <span className="text-green-400 font-bold text-sm">✓ 정답</span>}
                       </motion.div>
                     );
                   })}
@@ -451,7 +492,7 @@ export default function QuizCreator() {
                         </div>
                         <input
                           type="text"
-                          placeholder={`Option ${style.label}`}
+                          placeholder={`보기 ${style.label}`}
                           value={opt}
                           onChange={(e) => { e.stopPropagation(); updateOption(qi, oi, e.target.value); }}
                           onClick={(e) => e.stopPropagation()}
@@ -468,13 +509,13 @@ export default function QuizCreator() {
                 </div>
               )}
               <p className="text-white/20 text-xs font-medium">
-                {q.type === "truefalse" ? "Tap O or X to set correct answer" : "Tap an option to mark as correct"}
+                {q.type === "shortanswer" ? "정답과 대체 정답을 입력하세요" : q.type === "truefalse" ? "O 또는 X를 탭하여 정답 설정" : "보기를 탭하여 정답으로 설정"}
               </p>
             </motion.div>
           ))}
         </AnimatePresence>
 
-        {/* Add question */}
+        {/* 질문 추가 */}
         <motion.button
           onClick={addQuestion}
           whileHover={{ scale: 1.01 }}
@@ -484,7 +525,7 @@ export default function QuizCreator() {
                      transition-all font-bold flex items-center justify-center gap-2 mb-6"
         >
           <Plus className="w-5 h-5" />
-          Add question
+          질문 추가
         </motion.button>
 
         {/* Error */}
@@ -504,7 +545,22 @@ export default function QuizCreator() {
 
       {/* Sticky bottom bar */}
       <div className="fixed bottom-0 inset-x-0 p-4 bg-gradient-to-t from-[#0a0015] via-[#0a0015] to-transparent z-20">
-        <div className="max-w-2xl mx-auto">
+        <div className="max-w-2xl mx-auto space-y-3">
+          {/* Max players */}
+          <div className="flex items-center justify-center gap-3">
+            <span className="text-white/30 text-sm font-medium">최대 인원</span>
+            <select
+              value={maxPlayers}
+              onChange={(e) => setMaxPlayers(Number(e.target.value))}
+              className="px-3 py-1.5 bg-white/10 border border-white/10 rounded-xl text-sm font-semibold
+                         focus:outline-none focus:border-violet-500 cursor-pointer"
+            >
+              <option value={0} className="bg-slate-900">무제한</option>
+              {[10, 20, 30, 50, 100].map((n) => (
+                <option key={n} value={n} className="bg-slate-900">{n}명</option>
+              ))}
+            </select>
+          </div>
           <motion.button
             onClick={handleCreate}
             disabled={loading}
@@ -515,7 +571,7 @@ export default function QuizCreator() {
                        flex items-center justify-center gap-3"
           >
             <Play className="w-5 h-5" fill="white" />
-            {loading ? "Creating..." : `Start Game · ${questions.length} question${questions.length !== 1 ? "s" : ""}`}
+            {loading ? "생성 중..." : `게임 시작 · ${questions.length}문제`}
           </motion.button>
         </div>
       </div>

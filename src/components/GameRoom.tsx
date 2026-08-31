@@ -50,13 +50,14 @@ export default function GameRoom({ code }: GameRoomProps) {
   const [isHost, setIsHost] = useState(false);
   const [error, setError] = useState("");
   const [phase, setPhase] = useState<GamePhase>("lobby");
-  const [players, setPlayers] = useState<string[]>([]);
+  const [players, set참가자] = useState<string[]>([]);
   const [playerCount, setPlayerCount] = useState(0);
   const [quizTitle, setQuizTitle] = useState("");
   const [questionCount, setQuestionCount] = useState(0);
   const [countdown, setCountdown] = useState(3);
   const [question, setQuestion] = useState<GameQuestionDTO | null>(null);
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
+  const [textAnswer, setTextAnswer] = useState("");
   const [timeLeft, setTimeLeft] = useState(0);
   const [answerCount, setAnswerCount] = useState(0);
   const [result, setResult] = useState<QuestionResultDTO | null>(null);
@@ -88,18 +89,18 @@ export default function GameRoom({ code }: GameRoomProps) {
     socket.on("game:lobby", (data) => {
       if (!mountedRef.current) return;
       setConnected(true); setPhase("lobby"); setIsHost(data.isHost);
-      setPlayers(data.players); setPlayerCount(data.players.length);
+      set참가자(data.players); setPlayerCount(data.players.length);
       setQuizTitle(data.quizTitle); setQuestionCount(data.questionCount);
       getSoundManager().preload();
       getSoundManager().playBgm("lobby", 0.2);
     });
     socket.on("game:player-joined", ({ nickname, playerCount: c }) => {
       if (!mountedRef.current) return;
-      setPlayers((prev) => [...prev, nickname]); setPlayerCount(c);
+      set참가자((prev) => [...prev, nickname]); setPlayerCount(c);
     });
     socket.on("game:player-left", ({ nickname, playerCount: c }) => {
       if (!mountedRef.current) return;
-      setPlayers((prev) => prev.filter((p) => p !== nickname)); setPlayerCount(c);
+      set참가자((prev) => prev.filter((p) => p !== nickname)); setPlayerCount(c);
     });
     socket.on("game:starting", ({ countdown: c }) => {
       if (!mountedRef.current) return;
@@ -110,7 +111,7 @@ export default function GameRoom({ code }: GameRoomProps) {
     });
     socket.on("game:question", (data) => {
       if (!mountedRef.current) return;
-      setPhase("question"); setQuestion(data); setSelectedAnswer(null);
+      setPhase("question"); setQuestion(data); setSelectedAnswer(null); setTextAnswer("");
       setAnswerCount(0); setTimeLeft(data.timeLimit);
       getSoundManager().playBgm("thinking", 0.25);
       if (timerRef.current) clearInterval(timerRef.current);
@@ -146,7 +147,7 @@ export default function GameRoom({ code }: GameRoomProps) {
       getSoundManager().play("victory", 0.5);
       fireConfetti();
     });
-    socket.on("game:not-found", () => { if (mountedRef.current) setError("Game not found"); });
+    socket.on("game:not-found", () => { if (mountedRef.current) setError("게임을 찾을 수 없습니다"); });
     socket.on("game:error", (msg) => { if (mountedRef.current) setError(msg); });
 
     if (socket.connected) joinGame();
@@ -177,6 +178,11 @@ export default function GameRoom({ code }: GameRoomProps) {
     setSelectedAnswer(i);
     getSocket().emit("game:answer", i);
   }, [selectedAnswer]);
+  function handleTextAnswer() {
+    if (!textAnswer.trim() || selectedAnswer !== null) return;
+    setSelectedAnswer(-1);
+    getSocket().emit("game:answer", textAnswer.trim());
+  }
   const handleNext = useCallback(() => { getSocket().emit("game:next"); }, []);
   function handleLeave() {
     getSoundManager().stopAll();
@@ -200,11 +206,11 @@ export default function GameRoom({ code }: GameRoomProps) {
         <h1 className="text-4xl font-black">
           Qu<span className="text-transparent bg-clip-text bg-gradient-to-r from-violet-400 to-fuchsia-400">Room</span>
         </h1>
-        <p className="text-white/40 font-medium">Enter your nickname to join</p>
+        <p className="text-white/40 font-medium">닉네임을 입력하세요</p>
         <form onSubmit={(e) => { e.preventDefault(); submitNickname(); }} className="space-y-4">
           <input
             type="text"
-            placeholder="Nickname"
+            placeholder="닉네임"
             value={nicknameInput}
             onChange={(e) => setNicknameInput(e.target.value)}
             maxLength={20}
@@ -216,7 +222,7 @@ export default function GameRoom({ code }: GameRoomProps) {
           <motion.button type="submit" whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
             className="btn-3d w-full px-6 py-4 bg-gradient-to-r from-violet-600 to-fuchsia-600
                        rounded-2xl font-extrabold text-xl">
-            Join Game
+            참가하기
           </motion.button>
         </form>
       </motion.div>
@@ -229,7 +235,7 @@ export default function GameRoom({ code }: GameRoomProps) {
       <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} className="text-6xl">😵</motion.div>
       <p className="text-red-400 text-xl font-bold text-center">{error}</p>
       <motion.button whileTap={{ scale: 0.95 }} onClick={() => router.push("/")}
-        className="btn-3d px-8 py-3 bg-violet-600 rounded-2xl font-bold">Go Home</motion.button>
+        className="btn-3d px-8 py-3 bg-violet-600 rounded-2xl font-bold">홈으로</motion.button>
     </div>
   );
 
@@ -255,20 +261,20 @@ export default function GameRoom({ code }: GameRoomProps) {
             {muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
           </button>
           <button onClick={handleLeave} className="flex items-center gap-1.5 text-white/40 hover:text-white/70 text-sm transition-colors">
-            <LogOut className="w-4 h-4" /> Leave
+            <LogOut className="w-4 h-4" /> 나가기
           </button>
         </div>
       </header>
       <div className="flex-1 flex flex-col items-center justify-center p-6 gap-8 relative z-10">
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="text-center space-y-2">
-          <p className="text-white/40 text-sm font-semibold tracking-widest uppercase">Game PIN</p>
+          <p className="text-white/40 text-sm font-semibold tracking-widest uppercase">게임 PIN</p>
           <motion.button onClick={copyCode} whileTap={{ scale: 0.95 }}
             className="text-6xl md:text-8xl font-black tracking-[0.2em] text-transparent bg-clip-text
                        bg-gradient-to-r from-violet-400 to-fuchsia-400 hover:from-violet-300 hover:to-fuchsia-300 transition-all">
             {code}
           </motion.button>
           <p className="text-white/30 text-xs font-medium">
-            {copied ? <span className="text-green-400">Copied!</span> : "Click to copy"}
+            {copied ? <span className="text-green-400">복사됨!</span> : "클릭하여 복사"}
           </p>
         </motion.div>
 
@@ -294,13 +300,13 @@ export default function GameRoom({ code }: GameRoomProps) {
           className="w-full max-w-md">
           <div className="flex items-center justify-between mb-3">
             <span className="text-white/40 text-sm font-semibold flex items-center gap-1.5">
-              <Users className="w-4 h-4" /> Players
+              <Users className="w-4 h-4" /> 참가자
             </span>
             <span className="text-violet-400 font-black text-lg">{playerCount}</span>
           </div>
           <div className="flex flex-wrap gap-2 min-h-[80px] p-4 bg-white/5 backdrop-blur rounded-3xl border border-white/10">
             {players.length === 0 && (
-              <p className="text-white/20 text-sm w-full text-center animate-pulse font-medium">Waiting for players...</p>
+              <p className="text-white/20 text-sm w-full text-center animate-pulse font-medium">참가자를 기다리는 중...</p>
             )}
             <AnimatePresence>
               {players.map((name) => (
@@ -316,10 +322,10 @@ export default function GameRoom({ code }: GameRoomProps) {
           <motion.button onClick={handleStart} disabled={playerCount === 0} whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
             className="btn-3d px-16 py-5 bg-gradient-to-r from-violet-600 to-fuchsia-600 rounded-2xl
                        font-black text-2xl disabled:opacity-30 disabled:cursor-not-allowed animate-pulse-glow">
-            Start Game
+            게임 시작
           </motion.button>
         ) : (
-          <p className="text-white/30 font-semibold animate-pulse">Waiting for host to start...</p>
+          <p className="text-white/30 font-semibold animate-pulse">호스트가 시작할 때까지 대기 중...</p>
         )}
       </div>
     </div>
@@ -330,7 +336,7 @@ export default function GameRoom({ code }: GameRoomProps) {
     <div className="flex items-center justify-center h-dvh">
       <div className="text-center">
         <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-white/40 text-2xl font-bold mb-6">
-          Get ready!
+          준비하세요!
         </motion.p>
         <motion.div key={countdown} initial={{ scale: 2, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
           exit={{ scale: 0.5, opacity: 0 }} transition={{ type: "spring", stiffness: 300, damping: 20 }}
@@ -363,7 +369,7 @@ export default function GameRoom({ code }: GameRoomProps) {
             <button onClick={toggleMute} className="text-white/30 hover:text-white/60 transition-colors">
               {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
             </button>
-            <span className="text-white/40 text-sm font-bold">{answerCount} answered</span>
+            <span className="text-white/40 text-sm font-bold">{answerCount} 응답</span>
           </div>
         </div>
         {/* Question + Image */}
@@ -382,7 +388,37 @@ export default function GameRoom({ code }: GameRoomProps) {
           )}
         </div>
         {/* Answer buttons */}
-        {question.type === "truefalse" ? (
+        {question.type === "shortanswer" ? (
+          <div className="p-4 pb-6">
+            {!isHost && selectedAnswer === null ? (
+              <form onSubmit={(e) => { e.preventDefault(); handleTextAnswer(); }} className="flex gap-3">
+                <input
+                  type="text"
+                  placeholder="답을 입력하세요..."
+                  value={textAnswer}
+                  onChange={(e) => setTextAnswer(e.target.value)}
+                  maxLength={200}
+                  autoFocus
+                  className="flex-1 px-5 py-4 bg-white/10 border border-white/10 rounded-2xl
+                             focus:outline-none focus:border-green-500 focus:ring-2 focus:ring-green-500/20
+                             text-xl text-center font-bold placeholder:text-white/20"
+                />
+                <motion.button type="submit" whileTap={{ scale: 0.95 }}
+                  className="btn-3d px-8 py-4 bg-green-600 rounded-2xl font-extrabold text-lg">
+                  제출
+                </motion.button>
+              </form>
+            ) : !isHost ? (
+              <div className="text-center py-6">
+                <p className="text-white/40 text-lg font-bold">답변 완료! ✓</p>
+              </div>
+            ) : (
+              <div className="text-center py-6 bg-white/5 rounded-2xl">
+                <p className="text-white/30 font-medium">참가자들이 답을 입력하고 있습니다...</p>
+              </div>
+            )}
+          </div>
+        ) : question.type === "truefalse" ? (
           <div className="grid grid-cols-2 gap-4 p-4 pb-6">
             {question.options.map((opt, i) => {
               const isO = opt === "O";
@@ -435,7 +471,7 @@ export default function GameRoom({ code }: GameRoomProps) {
         {selectedAnswer !== null && !isHost && (
           <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
             className="text-center pb-4">
-            <p className="text-white/40 text-lg font-bold">Answer locked! ✓</p>
+            <p className="text-white/40 text-lg font-bold">답변 완료! ✓</p>
           </motion.div>
         )}
       </div>
@@ -453,7 +489,7 @@ export default function GameRoom({ code }: GameRoomProps) {
             <motion.button onClick={handleNext} whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
               className="btn-3d px-6 py-2.5 bg-gradient-to-r from-violet-600 to-fuchsia-600 rounded-xl
                          font-bold flex items-center gap-2">
-              Next <ChevronRight className="w-4 h-4" />
+              다음 <ChevronRight className="w-4 h-4" />
             </motion.button>
           )}
         </div>
@@ -505,7 +541,7 @@ export default function GameRoom({ code }: GameRoomProps) {
                 }`}>
                 <motion.p initial={{ scale: 0.5 }} animate={{ scale: 1 }}
                   className="text-5xl font-black mb-3">
-                  {result.playerResult.correct ? "Correct! 🎉" : result.playerResult.answered ? "Wrong! 😢" : "Time's up! ⏰"}
+                  {result.playerResult.correct ? "정답! 🎉" : result.playerResult.answered ? "오답! 😢" : "시간 초과! ⏰"}
                 </motion.p>
                 <p className="text-3xl font-black text-violet-400">
                   +<CountUp target={result.playerResult.pointsEarned} />
@@ -523,13 +559,13 @@ export default function GameRoom({ code }: GameRoomProps) {
 
             {isHost && (
               <div className="text-center p-4 bg-white/5 rounded-2xl">
-                <p className="text-white/40 font-semibold">{result.totalAnswers} / {result.totalPlayers} answered</p>
+                <p className="text-white/40 font-semibold">{result.totalAnswers} / {result.totalPlayers} 응답</p>
               </div>
             )}
           </div>
         </div>
         {!isHost && (
-          <div className="text-center pb-4"><p className="text-white/20 animate-pulse font-medium">Waiting for host...</p></div>
+          <div className="text-center pb-4"><p className="text-white/20 animate-pulse font-medium">호스트 대기 중...</p></div>
         )}
       </div>
     );
@@ -540,13 +576,13 @@ export default function GameRoom({ code }: GameRoomProps) {
     <div className="flex flex-col h-dvh">
       <div className="flex items-center justify-between px-4 py-3">
         <h2 className="text-xl font-black flex items-center gap-2">
-          <Crown className="w-5 h-5 text-yellow-400" /> Leaderboard
+          <Crown className="w-5 h-5 text-yellow-400" /> 순위표
         </h2>
         {isHost && (
           <motion.button onClick={handleNext} whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
             className="btn-3d px-6 py-2.5 bg-gradient-to-r from-violet-600 to-fuchsia-600 rounded-xl
                        font-bold flex items-center gap-2">
-            Next <ChevronRight className="w-4 h-4" />
+            다음 <ChevronRight className="w-4 h-4" />
           </motion.button>
         )}
       </div>
@@ -578,7 +614,7 @@ export default function GameRoom({ code }: GameRoomProps) {
           })}
         </div>
       </div>
-      {!isHost && <div className="text-center pb-4"><p className="text-white/20 animate-pulse font-medium">Waiting for host...</p></div>}
+      {!isHost && <div className="text-center pb-4"><p className="text-white/20 animate-pulse font-medium">호스트 대기 중...</p></div>}
     </div>
   );
 
@@ -596,7 +632,7 @@ export default function GameRoom({ code }: GameRoomProps) {
         <div className="max-w-lg mx-auto w-full p-4 space-y-8">
           <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }}
             className="text-center pt-6">
-            <h2 className="text-4xl font-black">Game Over!</h2>
+            <h2 className="text-4xl font-black">게임 종료!</h2>
             <p className="text-white/40 font-medium mt-1">{quizTitle}</p>
           </motion.div>
 
@@ -622,7 +658,7 @@ export default function GameRoom({ code }: GameRoomProps) {
             <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
               transition={{ delay: 1 }}
               className="text-center p-8 bg-violet-500/10 border-2 border-violet-500/30 rounded-3xl">
-              <p className="text-white/40 font-semibold">Your rank</p>
+              <p className="text-white/40 font-semibold">내 순위</p>
               <p className="text-6xl font-black text-violet-400">#{myRank.rank}</p>
               <p className="text-xl font-bold mt-2">{myRank.score.toLocaleString()} pts</p>
             </motion.div>
@@ -630,7 +666,7 @@ export default function GameRoom({ code }: GameRoomProps) {
 
           {/* Full rankings */}
           <div className="space-y-2">
-            <h3 className="text-sm text-white/30 font-bold tracking-wider uppercase">Full Rankings</h3>
+            <h3 className="text-sm text-white/30 font-bold tracking-wider uppercase">전체 순위</h3>
             {rankings.map((entry, i) => (
               <motion.div key={entry.nickname}
                 initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.2 + i * 0.05 }}
@@ -651,7 +687,7 @@ export default function GameRoom({ code }: GameRoomProps) {
                 onClick={() => { getSoundManager().stopAll(); getSocket().emit("game:restart"); }}
                 className="btn-3d w-full px-6 py-4 bg-gradient-to-r from-violet-600 to-fuchsia-600
                            rounded-2xl font-bold text-lg flex items-center justify-center gap-2">
-                <RotateCcw className="w-5 h-5" /> Play Again
+                <RotateCcw className="w-5 h-5" /> 다시 하기
               </motion.button>
             )}
             <div className="flex gap-3">
@@ -659,13 +695,13 @@ export default function GameRoom({ code }: GameRoomProps) {
                 <motion.button whileTap={{ scale: 0.95 }} onClick={() => router.push("/create")}
                   className="btn-3d flex-1 px-6 py-4 bg-white/10 rounded-2xl font-bold text-lg
                              flex items-center justify-center gap-2">
-                  New Quiz
+                  새 퀴즈
                 </motion.button>
               )}
               <motion.button whileTap={{ scale: 0.95 }} onClick={handleLeave}
                 className="btn-3d flex-1 px-6 py-4 bg-white/10 rounded-2xl font-bold text-lg
                            flex items-center justify-center gap-2">
-                <Home className="w-5 h-5" /> Home
+                <Home className="w-5 h-5" /> 홈
               </motion.button>
             </div>
           </div>

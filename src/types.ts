@@ -1,5 +1,5 @@
 // === Quiz Data ===
-export type QuestionType = "multiple" | "truefalse";
+export type QuestionType = "multiple" | "truefalse" | "shortanswer";
 
 export interface QuizQuestion {
   text: string;
@@ -13,6 +13,7 @@ export interface QuizQuestion {
 export interface Quiz {
   title: string;
   questions: QuizQuestion[];
+  maxPlayers?: number; // 0 = unlimited
 }
 
 // === Game State ===
@@ -86,7 +87,7 @@ export interface ClientToServerEvents {
   "game:create": (quiz: Quiz, callback: (code: string) => void) => void;
   "game:join": (data: { code: string; nickname: string }) => void;
   "game:start": () => void;
-  "game:answer": (optionIndex: number) => void;
+  "game:answer": (answer: number | string) => void;
   "game:next": () => void;
   "game:sync": () => void;
   "game:restart": () => void;

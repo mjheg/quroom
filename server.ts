@@ -35,7 +35,8 @@ interface PlayerState {
 }
 
 interface AnswerRecord {
-  optionIndex: number;
+  optionIndex: number; // -1 for short answer
+  textAnswer?: string; // for short answer type
   timestamp: number;
 }
 
@@ -44,9 +45,10 @@ interface GameState {
   phase: GamePhase;
   hostId: string;
   hostSocketId: string;
-  players: Map<string, PlayerState>; // socketId -> player
+  players: Map<string, PlayerState>;
+  maxPlayers: number; // 0 = unlimited
   currentQuestionIndex: number;
-  answers: Map<string, AnswerRecord>; // socketId -> answer (per question)
+  answers: Map<string, AnswerRecord>;
   questionStartTime: number;
   questionTimer: ReturnType<typeof setTimeout> | null;
   createdAt: Date;
@@ -101,10 +103,16 @@ function processQuestionEnd(io: Server, code: string) {
   for (const [socketId, answer] of game.answers) {
     const player = game.players.get(socketId);
     if (!player) continue;
-    answerCounts[answer.optionIndex]++;
+    if (answer.optionIndex >= 0) answerCounts[answer.optionIndex]++;
     totalAnswers++;
 
-    const correct = answer.optionIndex === q.correctIndex;
+    let correct: boolean;
+    if (q.type === "shortanswer" && answer.textAnswer !== undefined) {
+      // Case-insensitive match against accepted answers
+      correct = q.options.some((opt) => opt.trim().toLowerCase() === answer.textAnswer!.toLowerCase());
+    } else {
+      correct = answer.optionIndex === q.correctIndex;
+    }
     const points = calculatePoints(
       correct,
       answer.timestamp,
@@ -255,7 +263,7 @@ app.prepare().then(() => {
         // Host leaving ends the game
         if (game.questionTimer) clearTimeout(game.questionTimer);
         for (const [sid] of game.players) {
-          io.to(sid).emit("game:error", "Host left the game");
+          io.to(sid).emit("game:error", "호스트가 게임을 나갔습니다");
         }
         games.delete(currentGame);
       } else {
@@ -315,6 +323,7 @@ app.prepare().then(() => {
         hostId: socket.id!,
         hostSocketId: socket.id!,
         players: new Map(),
+        maxPlayers: Math.max(0, Math.min(quiz.maxPlayers || 0, 100)),
         currentQuestionIndex: 0,
         answers: new Map(),
         questionStartTime: 0,
@@ -343,7 +352,11 @@ app.prepare().then(() => {
       const game = games.get(code);
       if (!game) { socket.emit("game:not-found"); return; }
       if (game.phase !== "lobby") {
-        socket.emit("game:error", "Game already in progress");
+        socket.emit("game:error", "이미 진행 중인 게임입니다");
+        return;
+      }
+      if (game.maxPlayers > 0 && game.players.size >= game.maxPlayers) {
+        socket.emit("game:error", "참가자 수가 꽉 찼습니다");
         return;
       }
 
@@ -353,7 +366,7 @@ app.prepare().then(() => {
       // Check duplicate nickname
       for (const [, p] of game.players) {
         if (p.nickname === name) {
-          socket.emit("game:error", "Nickname already taken");
+          socket.emit("game:error", "이미 사용 중인 닉네임입니다");
           return;
         }
       }
@@ -402,7 +415,7 @@ app.prepare().then(() => {
       const game = games.get(currentGame);
       if (!game || game.phase !== "lobby") return;
       if (game.players.size === 0) {
-        socket.emit("game:error", "Need at least 1 player");
+        socket.emit("game:error", "최소 1명의 참가자가 필요합니다");
         return;
       }
 
@@ -429,19 +442,29 @@ app.prepare().then(() => {
       }, 1000);
     });
 
-    socket.on("game:answer", (optionIndex) => {
+    socket.on("game:answer", (answer) => {
       if (!currentGame || isHost) return;
       const game = games.get(currentGame);
       if (!game || game.phase !== "question") return;
-      if (game.answers.has(socket.id!)) return; // Already answered
+      if (game.answers.has(socket.id!)) return;
 
       const q = game.quiz.questions[game.currentQuestionIndex];
-      if (optionIndex < 0 || optionIndex >= q.options.length) return;
 
-      game.answers.set(socket.id!, {
-        optionIndex,
-        timestamp: Date.now(),
-      });
+      if (q.type === "shortanswer" && typeof answer === "string") {
+        game.answers.set(socket.id!, {
+          optionIndex: -1,
+          textAnswer: answer.trim().slice(0, 200),
+          timestamp: Date.now(),
+        });
+      } else if (typeof answer === "number") {
+        if (answer < 0 || answer >= q.options.length) return;
+        game.answers.set(socket.id!, {
+          optionIndex: answer,
+          timestamp: Date.now(),
+        });
+      } else {
+        return;
+      }
 
       // Broadcast answer count
       const count = game.answers.size;

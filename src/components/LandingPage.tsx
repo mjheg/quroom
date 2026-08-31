@@ -14,8 +14,8 @@ export default function LandingPage() {
   const [loading, setLoading] = useState(false);
 
   function handleJoin() {
-    if (!joinCode.trim()) { setError("Enter a game PIN"); return; }
-    if (!joinName.trim()) { setError("Enter your nickname"); return; }
+    if (!joinCode.trim()) { setError("게임 PIN을 입력하세요"); return; }
+    if (!joinName.trim()) { setError("닉네임을 입력하세요"); return; }
     setLoading(true);
     setError("");
     sessionStorage.setItem("quroom-name", joinName.trim());
@@ -26,7 +26,6 @@ export default function LandingPage() {
 
   return (
     <main className="flex items-center justify-center min-h-dvh p-4 overflow-auto relative">
-      {/* Background gradient blobs */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden">
         <div className="absolute -top-40 -left-40 w-96 h-96 bg-violet-600/20 rounded-full blur-[120px]" />
         <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-fuchsia-600/15 rounded-full blur-[120px]" />
@@ -39,7 +38,6 @@ export default function LandingPage() {
         transition={{ duration: 0.6, ease: "easeOut" }}
         className="w-full max-w-md space-y-8 relative z-10"
       >
-        {/* Hero */}
         <motion.div
           className="text-center space-y-3"
           initial={{ scale: 0.9 }}
@@ -50,11 +48,10 @@ export default function LandingPage() {
             Qu<span className="text-transparent bg-clip-text bg-gradient-to-r from-violet-400 to-fuchsia-400">Room</span>
           </h1>
           <p className="text-white/50 text-lg font-medium">
-            Live quizzes — fun, fast, free
+            실시간 퀴즈 게임 — 무료, 빠름, 재미
           </p>
         </motion.div>
 
-        {/* Join game */}
         <motion.form
           onSubmit={(e) => { e.preventDefault(); handleJoin(); }}
           className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-3xl p-6 space-y-4"
@@ -64,7 +61,7 @@ export default function LandingPage() {
         >
           <input
             type="text"
-            placeholder="Game PIN"
+            placeholder="게임 PIN"
             value={joinCode}
             onChange={(e) => setJoinCode(e.target.value)}
             className="w-full px-5 py-4 bg-white/10 border border-white/10 rounded-2xl
@@ -75,7 +72,7 @@ export default function LandingPage() {
           />
           <input
             type="text"
-            placeholder="Nickname"
+            placeholder="닉네임"
             value={joinName}
             onChange={(e) => setJoinName(e.target.value)}
             maxLength={20}
@@ -91,7 +88,7 @@ export default function LandingPage() {
             className="btn-3d w-full px-6 py-4 bg-gradient-to-r from-violet-600 to-fuchsia-600
                        rounded-2xl font-extrabold text-xl disabled:opacity-50 transition-colors"
           >
-            {loading ? "Joining..." : "Enter"}
+            {loading ? "참가 중..." : "참가하기"}
           </motion.button>
         </motion.form>
 
@@ -105,14 +102,12 @@ export default function LandingPage() {
           </motion.p>
         )}
 
-        {/* Divider */}
         <div className="flex items-center gap-3">
           <div className="flex-1 h-px bg-white/10" />
-          <span className="text-white/30 text-sm font-medium">or</span>
+          <span className="text-white/30 text-sm font-medium">또는</span>
           <div className="flex-1 h-px bg-white/10" />
         </div>
 
-        {/* Host */}
         <motion.button
           onClick={() => router.push("/create")}
           whileHover={{ scale: 1.02 }}
@@ -121,10 +116,9 @@ export default function LandingPage() {
                      rounded-2xl font-bold text-lg transition-all flex items-center justify-center gap-3"
         >
           <Gamepad2 className="w-5 h-5 text-violet-400" />
-          Create a quiz
+          퀴즈 만들기
         </motion.button>
 
-        {/* Features */}
         <motion.div
           className="grid grid-cols-3 gap-3 pt-2"
           initial={{ opacity: 0 }}
@@ -132,9 +126,9 @@ export default function LandingPage() {
           transition={{ delay: 0.4 }}
         >
           {[
-            { icon: <Zap className="w-6 h-6 text-yellow-400" />, label: "Speed scoring" },
-            { icon: <Trophy className="w-6 h-6 text-violet-400" />, label: "Leaderboard" },
-            { icon: <Flame className="w-6 h-6 text-orange-400" />, label: "Streak bonus" },
+            { icon: <Zap className="w-6 h-6 text-yellow-400" />, label: "속도 점수" },
+            { icon: <Trophy className="w-6 h-6 text-violet-400" />, label: "리더보드" },
+            { icon: <Flame className="w-6 h-6 text-orange-400" />, label: "연속 보너스" },
           ].map((f) => (
             <div key={f.label} className="text-center p-3 rounded-2xl bg-white/5 border border-white/5">
               <div className="flex justify-center mb-1.5">{f.icon}</div>
