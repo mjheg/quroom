@@ -328,30 +328,56 @@ export default function GameRoom({ code }: GameRoomProps) {
           </motion.h2>
         </div>
         {/* Answer buttons */}
-        <div className="grid grid-cols-2 gap-3 p-3 pb-6">
-          {question.options.map((opt, i) => {
-            const style = ANSWER_STYLES[i];
-            const Icon = style.icon;
-            const isSelected = selectedAnswer === i;
-            const isDisabled = selectedAnswer !== null;
-            return (
-              <motion.button key={i} onClick={() => !isHost && handleAnswer(i)}
-                disabled={isHost || isDisabled}
-                initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: i * 0.05 }}
-                whileTap={!isHost && !isDisabled ? { scale: 0.93 } : undefined}
-                className={`btn-3d relative p-5 md:p-8 rounded-2xl font-extrabold text-lg md:text-xl
-                           transition-all flex items-center justify-center gap-3 ${style.bg}
-                           ${isSelected ? "ring-4 ring-white scale-95" : ""}
-                           ${isDisabled && !isSelected ? "opacity-30" : ""}
-                           ${isHost ? "cursor-default" : ""}`}
-              >
-                <Icon className="w-6 h-6 md:w-8 md:h-8 shrink-0" fill="rgba(255,255,255,0.3)" />
-                <span className="truncate">{opt}</span>
-              </motion.button>
-            );
-          })}
-        </div>
+        {question.type === "truefalse" ? (
+          <div className="grid grid-cols-2 gap-4 p-4 pb-6">
+            {question.options.map((opt, i) => {
+              const isO = opt === "O";
+              const isSelected = selectedAnswer === i;
+              const isDisabled = selectedAnswer !== null;
+              return (
+                <motion.button key={i} onClick={() => !isHost && handleAnswer(i)}
+                  disabled={isHost || isDisabled}
+                  initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: i * 0.08 }}
+                  whileTap={!isHost && !isDisabled ? { scale: 0.93 } : undefined}
+                  className={`btn-3d relative p-8 md:p-14 rounded-3xl font-black text-5xl md:text-7xl
+                             transition-all flex items-center justify-center
+                             ${isO ? "bg-blue-600" : "bg-red-600"}
+                             ${isSelected ? "ring-4 ring-white scale-95" : ""}
+                             ${isDisabled && !isSelected ? "opacity-30" : ""}
+                             ${isHost ? "cursor-default" : ""}`}
+                >
+                  {opt}
+                </motion.button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-3 p-3 pb-6">
+            {question.options.map((opt, i) => {
+              const style = ANSWER_STYLES[i];
+              const Icon = style.icon;
+              const isSelected = selectedAnswer === i;
+              const isDisabled = selectedAnswer !== null;
+              return (
+                <motion.button key={i} onClick={() => !isHost && handleAnswer(i)}
+                  disabled={isHost || isDisabled}
+                  initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: i * 0.05 }}
+                  whileTap={!isHost && !isDisabled ? { scale: 0.93 } : undefined}
+                  className={`btn-3d relative p-5 md:p-8 rounded-2xl font-extrabold text-lg md:text-xl
+                             transition-all flex items-center justify-center gap-3 ${style.bg}
+                             ${isSelected ? "ring-4 ring-white scale-95" : ""}
+                             ${isDisabled && !isSelected ? "opacity-30" : ""}
+                             ${isHost ? "cursor-default" : ""}`}
+                >
+                  <Icon className="w-6 h-6 md:w-8 md:h-8 shrink-0" fill="rgba(255,255,255,0.3)" />
+                  <span className="truncate">{opt}</span>
+                </motion.button>
+              );
+            })}
+          </div>
+        )}
         {selectedAnswer !== null && !isHost && (
           <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
             className="text-center pb-4">

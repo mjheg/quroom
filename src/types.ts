@@ -1,7 +1,10 @@
 // === Quiz Data ===
+export type QuestionType = "multiple" | "truefalse";
+
 export interface QuizQuestion {
   text: string;
-  options: string[]; // 2-4 options
+  type: QuestionType;
+  options: string[]; // 2-4 for multiple, 2 for truefalse
   correctIndex: number;
   timeLimit: number; // seconds
 }
@@ -19,6 +22,7 @@ export interface GameQuestionDTO {
   questionIndex: number;
   totalQuestions: number;
   text: string;
+  type: QuestionType;
   options: string[];
   timeLimit: number;
 }

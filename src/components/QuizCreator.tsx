@@ -4,8 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { resetSocket } from "@/lib/socket";
 import { motion, AnimatePresence } from "framer-motion";
-import { Plus, Trash2, ArrowUp, ArrowDown, Clock, Play, X, Triangle, Diamond, Circle, Square } from "lucide-react";
-import type { QuizQuestion } from "@/types";
+import { Plus, Trash2, ArrowUp, ArrowDown, Clock, Play, X, Triangle, Diamond, Circle, Square, ToggleLeft, ToggleRight } from "lucide-react";
+import type { QuizQuestion, QuestionType } from "@/types";
 
 const TIME_OPTIONS = [5, 10, 15, 20, 30, 60];
 const ANSWER_STYLES = [
@@ -17,13 +17,17 @@ const ANSWER_STYLES = [
 
 interface QuestionDraft {
   text: string;
+  type: QuestionType;
   options: string[];
   correctIndex: number;
   timeLimit: number;
 }
 
-function emptyQuestion(): QuestionDraft {
-  return { text: "", options: ["", "", "", ""], correctIndex: 0, timeLimit: 20 };
+function emptyQuestion(type: QuestionType = "multiple"): QuestionDraft {
+  if (type === "truefalse") {
+    return { text: "", type: "truefalse", options: ["O", "X"], correctIndex: 0, timeLimit: 15 };
+  }
+  return { text: "", type: "multiple", options: ["", "", "", ""], correctIndex: 0, timeLimit: 20 };
 }
 
 export default function QuizCreator() {
@@ -85,11 +89,21 @@ export default function QuizCreator() {
     setError("");
 
     const cleanedQuestions: QuizQuestion[] = questions.map((q) => {
+      if (q.type === "truefalse") {
+        return {
+          text: q.text.trim(),
+          type: "truefalse" as const,
+          options: ["O", "X"],
+          correctIndex: q.correctIndex,
+          timeLimit: q.timeLimit,
+        };
+      }
       const validOptions = q.options.filter((o) => o.trim());
       const originalCorrect = q.options[q.correctIndex]?.trim();
       const mappedIndex = validOptions.findIndex((o) => o.trim() === originalCorrect);
       return {
         text: q.text.trim(),
+        type: "multiple" as const,
         options: validOptions.map((o) => o.trim()),
         correctIndex: mappedIndex >= 0 ? mappedIndex : 0,
         timeLimit: q.timeLimit,
@@ -158,9 +172,25 @@ export default function QuizCreator() {
               className="bg-white/5 border border-white/10 rounded-3xl p-5 space-y-4 mb-4"
             >
               <div className="flex items-center justify-between">
-                <span className="text-violet-400 font-extrabold text-sm tracking-wide">
-                  Q{qi + 1} / {questions.length}
-                </span>
+                <div className="flex items-center gap-3">
+                  <span className="text-violet-400 font-extrabold text-sm tracking-wide">
+                    Q{qi + 1} / {questions.length}
+                  </span>
+                  <button
+                    onClick={() => {
+                      const newType = q.type === "multiple" ? "truefalse" : "multiple";
+                      const newOpts = newType === "truefalse" ? ["O", "X"] : ["", "", "", ""];
+                      updateQuestion(qi, { type: newType, options: newOpts, correctIndex: 0 });
+                    }}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+                      q.type === "truefalse"
+                        ? "bg-blue-500/20 text-blue-400 border border-blue-500/30"
+                        : "bg-white/5 text-white/40 border border-white/10 hover:text-white/60"
+                    }`}
+                  >
+                    {q.type === "truefalse" ? "O/X" : "ABC"}
+                  </button>
+                </div>
                 <div className="flex items-center gap-1.5">
                   <div className="flex items-center gap-1 px-3 py-1.5 bg-white/5 rounded-xl">
                     <Clock className="w-3.5 h-3.5 text-white/40" />
@@ -202,45 +232,74 @@ export default function QuizCreator() {
                            placeholder:text-white/20 transition-all"
               />
 
-              <div className="grid grid-cols-2 gap-3">
-                {q.options.map((opt, oi) => {
-                  const style = ANSWER_STYLES[oi];
-                  const isCorrect = q.correctIndex === oi;
-                  const Icon = style.icon;
-                  return (
-                    <motion.div
-                      key={oi}
-                      whileTap={{ scale: 0.97 }}
-                      className={`flex items-center gap-2 p-3 rounded-2xl border-2 transition-all cursor-pointer ${
-                        isCorrect
-                          ? `${style.border} bg-white/10`
-                          : "border-white/10 bg-white/5 hover:bg-white/8"
-                      }`}
-                      onClick={() => updateQuestion(qi, { correctIndex: oi })}
-                    >
-                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                        isCorrect ? style.bg : "bg-white/10"
-                      }`}>
-                        <Icon className="w-4 h-4 text-white" fill={isCorrect ? "white" : "none"} />
-                      </div>
-                      <input
-                        type="text"
-                        placeholder={`Option ${style.label}`}
-                        value={opt}
-                        onChange={(e) => { e.stopPropagation(); updateOption(qi, oi, e.target.value); }}
-                        onClick={(e) => e.stopPropagation()}
-                        maxLength={200}
-                        className="flex-1 bg-transparent focus:outline-none text-sm font-medium
-                                   placeholder:text-white/20"
-                      />
-                      {isCorrect && (
-                        <span className="text-xs font-bold text-green-400 shrink-0">✓</span>
-                      )}
-                    </motion.div>
-                  );
-                })}
-              </div>
-              <p className="text-white/20 text-xs font-medium">Tap an option to mark as correct</p>
+              {q.type === "truefalse" ? (
+                /* O/X options */
+                <div className="grid grid-cols-2 gap-3">
+                  {[{ label: "O", color: "bg-blue-600", border: "border-blue-500" }, { label: "X", color: "bg-red-600", border: "border-red-500" }].map((opt, oi) => {
+                    const isCorrect = q.correctIndex === oi;
+                    return (
+                      <motion.div
+                        key={oi}
+                        whileTap={{ scale: 0.97 }}
+                        onClick={() => updateQuestion(qi, { correctIndex: oi })}
+                        className={`flex items-center justify-center gap-3 p-5 rounded-2xl border-2 cursor-pointer transition-all ${
+                          isCorrect ? `${opt.border} bg-white/10` : "border-white/10 bg-white/5"
+                        }`}
+                      >
+                        <span className={`w-10 h-10 rounded-full flex items-center justify-center text-xl font-black ${
+                          isCorrect ? opt.color : "bg-white/10"
+                        }`}>
+                          {opt.label}
+                        </span>
+                        {isCorrect && <span className="text-green-400 font-bold text-sm">✓ Correct</span>}
+                      </motion.div>
+                    );
+                  })}
+                </div>
+              ) : (
+                /* Multiple choice options */
+                <div className="grid grid-cols-2 gap-3">
+                  {q.options.map((opt, oi) => {
+                    const style = ANSWER_STYLES[oi];
+                    const isCorrect = q.correctIndex === oi;
+                    const Icon = style.icon;
+                    return (
+                      <motion.div
+                        key={oi}
+                        whileTap={{ scale: 0.97 }}
+                        className={`flex items-center gap-2 p-3 rounded-2xl border-2 transition-all cursor-pointer ${
+                          isCorrect
+                            ? `${style.border} bg-white/10`
+                            : "border-white/10 bg-white/5 hover:bg-white/8"
+                        }`}
+                        onClick={() => updateQuestion(qi, { correctIndex: oi })}
+                      >
+                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                          isCorrect ? style.bg : "bg-white/10"
+                        }`}>
+                          <Icon className="w-4 h-4 text-white" fill={isCorrect ? "white" : "none"} />
+                        </div>
+                        <input
+                          type="text"
+                          placeholder={`Option ${style.label}`}
+                          value={opt}
+                          onChange={(e) => { e.stopPropagation(); updateOption(qi, oi, e.target.value); }}
+                          onClick={(e) => e.stopPropagation()}
+                          maxLength={200}
+                          className="flex-1 bg-transparent focus:outline-none text-sm font-medium
+                                     placeholder:text-white/20"
+                        />
+                        {isCorrect && (
+                          <span className="text-xs font-bold text-green-400 shrink-0">✓</span>
+                        )}
+                      </motion.div>
+                    );
+                  })}
+                </div>
+              )}
+              <p className="text-white/20 text-xs font-medium">
+                {q.type === "truefalse" ? "Tap O or X to set correct answer" : "Tap an option to mark as correct"}
+              </p>
             </motion.div>
           ))}
         </AnimatePresence>
