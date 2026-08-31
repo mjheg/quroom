@@ -6,6 +6,7 @@ import { getSocket, resetSocket } from "@/lib/socket";
 import { motion, AnimatePresence } from "framer-motion";
 import { Copy, LogOut, Users, Crown, Check, X as XIcon, Flame, ChevronRight, Home, RotateCcw, Triangle, Diamond, Circle, Square, Volume2, VolumeX } from "lucide-react";
 import confetti from "canvas-confetti";
+import { QRCodeSVG } from "qrcode.react";
 import { getSoundManager } from "@/lib/sounds";
 import type { GamePhase, GameQuestionDTO, QuestionResultDTO, LeaderboardEntry } from "@/types";
 
@@ -223,6 +224,19 @@ export default function GameRoom({ code }: GameRoomProps) {
           <p className="text-white/30 text-xs font-medium">
             {copied ? <span className="text-green-400">Copied!</span> : "Click to copy"}
           </p>
+        </motion.div>
+
+        {/* QR Code */}
+        <motion.div initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }}
+          transition={{ delay: 0.15, type: "spring", stiffness: 200 }}
+          className="p-3 bg-white rounded-2xl">
+          <QRCodeSVG
+            value={typeof window !== "undefined" ? `${window.location.origin}/room/${code}` : `https://quroom.onrender.com/room/${code}`}
+            size={140}
+            level="M"
+            bgColor="#ffffff"
+            fgColor="#0a0015"
+          />
         </motion.div>
 
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.2 }} className="text-center">
