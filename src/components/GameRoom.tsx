@@ -320,12 +320,20 @@ export default function GameRoom({ code }: GameRoomProps) {
             <span className="text-white/40 text-sm font-bold">{answerCount} answered</span>
           </div>
         </div>
-        {/* Question */}
-        <div className="flex-1 flex items-center justify-center p-6">
+        {/* Question + Image */}
+        <div className="flex-1 flex flex-col items-center justify-center p-6 gap-4 overflow-hidden">
           <motion.h2 initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
             className="text-2xl md:text-4xl font-extrabold text-center leading-tight max-w-3xl">
             {question.text}
           </motion.h2>
+          {question.imageUrl && (
+            <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
+              transition={{ delay: 0.2 }}
+              className="max-h-[30vh] rounded-2xl overflow-hidden bg-white/5 border border-white/10">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={question.imageUrl} alt="Question" className="max-h-[30vh] object-contain" />
+            </motion.div>
+          )}
         </div>
         {/* Answer buttons */}
         {question.type === "truefalse" ? (

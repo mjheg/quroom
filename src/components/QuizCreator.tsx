@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { resetSocket } from "@/lib/socket";
 import { motion, AnimatePresence } from "framer-motion";
-import { Plus, Trash2, ArrowUp, ArrowDown, Clock, Play, X, Triangle, Diamond, Circle, Square, ToggleLeft, ToggleRight } from "lucide-react";
+import { Plus, Trash2, ArrowUp, ArrowDown, Clock, Play, X, Triangle, Diamond, Circle, Square, ImagePlus } from "lucide-react";
 import type { QuizQuestion, QuestionType } from "@/types";
 
 const TIME_OPTIONS = [5, 10, 15, 20, 30, 60];
@@ -18,6 +18,7 @@ const ANSWER_STYLES = [
 interface QuestionDraft {
   text: string;
   type: QuestionType;
+  imageUrl: string;
   options: string[];
   correctIndex: number;
   timeLimit: number;
@@ -25,9 +26,9 @@ interface QuestionDraft {
 
 function emptyQuestion(type: QuestionType = "multiple"): QuestionDraft {
   if (type === "truefalse") {
-    return { text: "", type: "truefalse", options: ["O", "X"], correctIndex: 0, timeLimit: 15 };
+    return { text: "", type: "truefalse", imageUrl: "", options: ["O", "X"], correctIndex: 0, timeLimit: 15 };
   }
-  return { text: "", type: "multiple", options: ["", "", "", ""], correctIndex: 0, timeLimit: 20 };
+  return { text: "", type: "multiple", imageUrl: "", options: ["", "", "", ""], correctIndex: 0, timeLimit: 20 };
 }
 
 export default function QuizCreator() {
@@ -93,6 +94,7 @@ export default function QuizCreator() {
         return {
           text: q.text.trim(),
           type: "truefalse" as const,
+          imageUrl: q.imageUrl.trim() || undefined,
           options: ["O", "X"],
           correctIndex: q.correctIndex,
           timeLimit: q.timeLimit,
@@ -104,6 +106,7 @@ export default function QuizCreator() {
       return {
         text: q.text.trim(),
         type: "multiple" as const,
+        imageUrl: q.imageUrl.trim() || undefined,
         options: validOptions.map((o) => o.trim()),
         correctIndex: mappedIndex >= 0 ? mappedIndex : 0,
         timeLimit: q.timeLimit,
@@ -231,6 +234,30 @@ export default function QuizCreator() {
                            focus:outline-none focus:border-violet-500 resize-none text-lg
                            placeholder:text-white/20 transition-all"
               />
+
+              {/* Image URL */}
+              <div className="flex items-center gap-2">
+                <ImagePlus className="w-4 h-4 text-white/30 shrink-0" />
+                <input
+                  type="url"
+                  placeholder="Image URL (optional)"
+                  value={q.imageUrl}
+                  onChange={(e) => updateQuestion(qi, { imageUrl: e.target.value })}
+                  className="flex-1 px-3 py-2 bg-white/5 border border-white/10 rounded-xl
+                             focus:outline-none focus:border-violet-500 text-sm
+                             placeholder:text-white/15 transition-all"
+                />
+              </div>
+              {q.imageUrl && (
+                <div className="rounded-xl overflow-hidden bg-white/5 border border-white/10 max-h-40 flex items-center justify-center">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={q.imageUrl}
+                    alt="Question image preview"
+                    className="max-h-40 object-contain"
+                  />
+                </div>
+              )}
 
               {q.type === "truefalse" ? (
                 /* O/X options */

@@ -4,6 +4,7 @@ export type QuestionType = "multiple" | "truefalse";
 export interface QuizQuestion {
   text: string;
   type: QuestionType;
+  imageUrl?: string; // optional image URL
   options: string[]; // 2-4 for multiple, 2 for truefalse
   correctIndex: number;
   timeLimit: number; // seconds
@@ -23,6 +24,7 @@ export interface GameQuestionDTO {
   totalQuestions: number;
   text: string;
   type: QuestionType;
+  imageUrl?: string;
   options: string[];
   timeLimit: number;
 }

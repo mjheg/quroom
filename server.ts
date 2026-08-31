@@ -207,6 +207,7 @@ function startQuestion(io: Server, code: string) {
     totalQuestions: game.quiz.questions.length,
     text: q.text,
     type: q.type || "multiple" as const,
+    imageUrl: q.imageUrl,
     options: q.options,
     timeLimit: q.timeLimit,
   };
@@ -304,6 +305,7 @@ app.prepare().then(() => {
           questions: quiz.questions.map((q) => ({
             text: q.text.trim().slice(0, 500),
             type: q.type === "truefalse" ? "truefalse" as const : "multiple" as const,
+            imageUrl: q.imageUrl?.trim().slice(0, 2000) || undefined,
             options: q.options.map((o) => o.trim().slice(0, 200)),
             correctIndex: q.correctIndex,
             timeLimit: q.timeLimit,
