@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { resetSocket } from "@/lib/socket";
+import { getSavedQuizzes, saveQuiz, deleteQuiz, getQuizById, type SavedQuiz } from "@/lib/quizStorage";
 import { motion, AnimatePresence } from "framer-motion";
-import { Plus, Trash2, ArrowUp, ArrowDown, Clock, Play, X, Triangle, Diamond, Circle, Square, ImagePlus } from "lucide-react";
+import { Plus, Trash2, ArrowUp, ArrowDown, Clock, Play, X, Triangle, Diamond, Circle, Square, ImagePlus, Save, FolderOpen, FileText } from "lucide-react";
 import type { QuizQuestion, QuestionType } from "@/types";
 
 const TIME_OPTIONS = [5, 10, 15, 20, 30, 60];
@@ -33,10 +34,84 @@ function emptyQuestion(type: QuestionType = "multiple"): QuestionDraft {
 
 export default function QuizCreator() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [title, setTitle] = useState("");
   const [questions, setQuestions] = useState<QuestionDraft[]>([emptyQuestion()]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [savedQuizzes, setSavedQuizzes] = useState<SavedQuiz[]>([]);
+  const [showLibrary, setShowLibrary] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSavedQuizzes(getSavedQuizzes());
+    // Load quiz if editing
+    const loadId = searchParams.get("load");
+    if (loadId) {
+      const quiz = getQuizById(loadId);
+      if (quiz) {
+        setTitle(quiz.title);
+        setQuestions(quiz.questions.map((q) => ({
+          text: q.text,
+          type: q.type,
+          imageUrl: q.imageUrl || "",
+          options: q.type === "truefalse" ? ["O", "X"] : [...q.options, ...Array(4 - q.options.length).fill("")].slice(0, 4),
+          correctIndex: q.correctIndex,
+          timeLimit: q.timeLimit,
+        })));
+        setEditingId(loadId);
+      }
+    }
+  }, [searchParams]);
+
+  function handleSave() {
+    const err = validate();
+    if (err) { setError(err); return; }
+    const quizData = {
+      title: title.trim(),
+      questions: buildCleanedQuestions(),
+    };
+    if (editingId) {
+      updateQuizInStorage(editingId, quizData);
+    } else {
+      const saved = saveQuiz(quizData);
+      setEditingId(saved.id);
+    }
+    setSavedQuizzes(getSavedQuizzes());
+    setError("");
+    // Brief success feedback
+    setError("Saved!");
+    setTimeout(() => setError(""), 1500);
+  }
+
+  function updateQuizInStorage(id: string, data: { title: string; questions: QuizQuestion[] }) {
+    const quizzes = getSavedQuizzes();
+    const idx = quizzes.findIndex((q) => q.id === id);
+    if (idx >= 0) {
+      quizzes[idx] = { ...quizzes[idx], ...data, updatedAt: Date.now() };
+      localStorage.setItem("quroom-saved-quizzes", JSON.stringify(quizzes));
+    }
+  }
+
+  function loadQuiz(quiz: SavedQuiz) {
+    setTitle(quiz.title);
+    setQuestions(quiz.questions.map((q) => ({
+      text: q.text,
+      type: q.type,
+      imageUrl: q.imageUrl || "",
+      options: q.type === "truefalse" ? ["O", "X"] : [...q.options, ...Array(4 - q.options.length).fill("")].slice(0, 4),
+      correctIndex: q.correctIndex,
+      timeLimit: q.timeLimit,
+    })));
+    setEditingId(quiz.id);
+    setShowLibrary(false);
+  }
+
+  function handleDeleteSaved(id: string) {
+    deleteQuiz(id);
+    setSavedQuizzes(getSavedQuizzes());
+    if (editingId === id) setEditingId(null);
+  }
 
   function updateQuestion(index: number, updates: Partial<QuestionDraft>) {
     setQuestions((prev) => prev.map((q, i) => (i === index ? { ...q, ...updates } : q)));
@@ -83,13 +158,8 @@ export default function QuizCreator() {
     return null;
   }
 
-  function handleCreate() {
-    const err = validate();
-    if (err) { setError(err); return; }
-    setLoading(true);
-    setError("");
-
-    const cleanedQuestions: QuizQuestion[] = questions.map((q) => {
+  function buildCleanedQuestions(): QuizQuestion[] {
+    return questions.map((q) => {
       if (q.type === "truefalse") {
         return {
           text: q.text.trim(),
@@ -112,6 +182,22 @@ export default function QuizCreator() {
         timeLimit: q.timeLimit,
       };
     });
+  }
+
+  function handleCreate() {
+    const err = validate();
+    if (err) { setError(err); return; }
+    setLoading(true);
+    setError("");
+
+    const cleanedQuestions = buildCleanedQuestions();
+
+    // Auto-save before starting
+    if (editingId) {
+      updateQuizInStorage(editingId, { title: title.trim(), questions: cleanedQuestions });
+    } else {
+      saveQuiz({ title: title.trim(), questions: cleanedQuestions });
+    }
 
     const socket = resetSocket();
     socket.connect();
@@ -138,15 +224,72 @@ export default function QuizCreator() {
         >
           <h1 className="text-2xl font-black">
             Qu<span className="text-transparent bg-clip-text bg-gradient-to-r from-violet-400 to-fuchsia-400">Room</span>
-            <span className="text-white/30 text-base font-semibold ml-3">Create Quiz</span>
+            <span className="text-white/30 text-base font-semibold ml-3">
+              {editingId ? "Edit Quiz" : "Create Quiz"}
+            </span>
           </h1>
-          <button
-            onClick={() => router.push("/")}
-            className="p-2 hover:bg-white/10 rounded-xl transition-colors"
-          >
-            <X className="w-5 h-5 text-white/40" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button onClick={handleSave} title="Save quiz"
+              className="p-2 hover:bg-white/10 rounded-xl transition-colors text-white/40 hover:text-violet-400">
+              <Save className="w-5 h-5" />
+            </button>
+            <button onClick={() => setShowLibrary(!showLibrary)} title="My quizzes"
+              className={`p-2 rounded-xl transition-colors ${showLibrary ? "bg-violet-500/20 text-violet-400" : "hover:bg-white/10 text-white/40"}`}>
+              <FolderOpen className="w-5 h-5" />
+            </button>
+            <button onClick={() => router.push("/")}
+              className="p-2 hover:bg-white/10 rounded-xl transition-colors">
+              <X className="w-5 h-5 text-white/40" />
+            </button>
+          </div>
         </motion.div>
+
+        {/* Quiz Library */}
+        <AnimatePresence>
+          {showLibrary && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              className="overflow-hidden mb-6"
+            >
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3">
+                <h3 className="text-sm font-bold text-white/40 flex items-center gap-2">
+                  <FolderOpen className="w-4 h-4" /> My Saved Quizzes
+                </h3>
+                {savedQuizzes.length === 0 ? (
+                  <p className="text-white/20 text-sm text-center py-4">No saved quizzes yet</p>
+                ) : (
+                  savedQuizzes.map((quiz) => (
+                    <div key={quiz.id}
+                      className={`flex items-center gap-3 p-3 rounded-xl transition-all ${
+                        editingId === quiz.id ? "bg-violet-500/15 border border-violet-500/30" : "bg-white/5 hover:bg-white/8"
+                      }`}
+                    >
+                      <FileText className="w-4 h-4 text-white/30 shrink-0" />
+                      <div className="flex-1 min-w-0">
+                        <p className="font-semibold text-sm truncate">{quiz.title}</p>
+                        <p className="text-white/30 text-xs">
+                          {quiz.questions.length} question{quiz.questions.length !== 1 ? "s" : ""}
+                          {" · "}
+                          {new Date(quiz.updatedAt).toLocaleDateString()}
+                        </p>
+                      </div>
+                      <button onClick={() => loadQuiz(quiz)}
+                        className="px-3 py-1.5 bg-violet-600/20 hover:bg-violet-600/40 text-violet-300 rounded-lg text-xs font-bold transition-colors">
+                        Load
+                      </button>
+                      <button onClick={() => handleDeleteSaved(quiz.id)}
+                        className="p-1.5 hover:bg-red-500/20 text-red-400/50 hover:text-red-400 rounded-lg transition-colors">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Title */}
         <motion.input

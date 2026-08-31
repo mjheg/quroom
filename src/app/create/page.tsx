@@ -1,5 +1,10 @@
+import { Suspense } from "react";
 import QuizCreator from "@/components/QuizCreator";
 
 export default function CreatePage() {
-  return <QuizCreator />;
+  return (
+    <Suspense>
+      <QuizCreator />
+    </Suspense>
+  );
 }
