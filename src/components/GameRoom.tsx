@@ -63,17 +63,26 @@ export default function GameRoom({ code }: GameRoomProps) {
   const [rankings, setRankings] = useState<LeaderboardEntry[]>([]);
   const [copied, setCopied] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [needsNickname, setNeedsNickname] = useState(false);
+  const [nicknameInput, setNicknameInput] = useState("");
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
-    const name = sessionStorage.getItem("quroom-name") || "Player";
+    const wasHost = sessionStorage.getItem("quroom-host") === "true";
+    const name = sessionStorage.getItem("quroom-name");
+
+    // If not host and no name set (e.g. QR scan), ask for nickname
+    if (!wasHost && !name) {
+      setNeedsNickname(true);
+      return;
+    }
+
     const socket = getSocket();
 
     function joinGame() {
-      const wasHost = sessionStorage.getItem("quroom-host") === "true";
       if (wasHost) { socket.emit("game:sync"); }
-      else { socket.emit("game:join", { code, nickname: name }); }
+      else { socket.emit("game:join", { code, nickname: name || "Player" }); }
     }
 
     socket.on("game:lobby", (data) => {
@@ -154,7 +163,13 @@ export default function GameRoom({ code }: GameRoomProps) {
       socket.off("game:finished"); socket.off("game:not-found");
       socket.off("game:error"); socket.off("connect", joinGame);
     };
-  }, [code, router]);
+  }, [code, router, needsNickname]);
+
+  function submitNickname() {
+    if (!nicknameInput.trim()) return;
+    sessionStorage.setItem("quroom-name", nicknameInput.trim());
+    setNeedsNickname(false);
+  }
 
   const handleStart = useCallback(() => { getSocket().emit("game:start"); }, []);
   const handleAnswer = useCallback((i: number) => {
@@ -176,6 +191,37 @@ export default function GameRoom({ code }: GameRoomProps) {
     navigator.clipboard.writeText(code);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   }
+
+  // === NICKNAME PROMPT (QR scan entry) ===
+  if (needsNickname) return (
+    <div className="flex items-center justify-center h-dvh p-4">
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
+        className="w-full max-w-sm space-y-6 text-center">
+        <h1 className="text-4xl font-black">
+          Qu<span className="text-transparent bg-clip-text bg-gradient-to-r from-violet-400 to-fuchsia-400">Room</span>
+        </h1>
+        <p className="text-white/40 font-medium">Enter your nickname to join</p>
+        <form onSubmit={(e) => { e.preventDefault(); submitNickname(); }} className="space-y-4">
+          <input
+            type="text"
+            placeholder="Nickname"
+            value={nicknameInput}
+            onChange={(e) => setNicknameInput(e.target.value)}
+            maxLength={20}
+            autoFocus
+            className="w-full px-5 py-4 bg-white/10 border border-white/10 rounded-2xl
+                       focus:outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20
+                       text-xl text-center font-bold placeholder:text-white/20 transition-all"
+          />
+          <motion.button type="submit" whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
+            className="btn-3d w-full px-6 py-4 bg-gradient-to-r from-violet-600 to-fuchsia-600
+                       rounded-2xl font-extrabold text-xl">
+            Join Game
+          </motion.button>
+        </form>
+      </motion.div>
+    </div>
+  );
 
   // === ERROR ===
   if (error) return (
