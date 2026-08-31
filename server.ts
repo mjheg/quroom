@@ -496,6 +496,47 @@ app.prepare().then(() => {
       }
     });
 
+    socket.on("game:restart", () => {
+      if (!currentGame || !isHost) return;
+      const game = games.get(currentGame);
+      if (!game) return;
+
+      // Reset game state but keep players and quiz
+      game.phase = "lobby";
+      game.currentQuestionIndex = 0;
+      game.answers = new Map();
+      game.questionStartTime = 0;
+      if (game.questionTimer) clearTimeout(game.questionTimer);
+      game.questionTimer = null;
+      game.lastActivity = Date.now();
+
+      // Reset all player scores
+      for (const [, player] of game.players) {
+        player.score = 0;
+        player.streak = 0;
+        player.lastCorrect = false;
+      }
+
+      // Notify everyone back to lobby
+      const playerNames = Array.from(game.players.values()).map((p) => p.nickname);
+      socket.emit("game:lobby", {
+        code: currentGame,
+        isHost: true,
+        players: playerNames,
+        quizTitle: game.quiz.title,
+        questionCount: game.quiz.questions.length,
+      });
+      for (const [sid] of game.players) {
+        io.to(sid).emit("game:lobby", {
+          code: currentGame,
+          isHost: false,
+          players: playerNames,
+          quizTitle: game.quiz.title,
+          questionCount: game.quiz.questions.length,
+        });
+      }
+    });
+
     socket.on("game:leave", () => {
       leaveCurrentGame();
     });

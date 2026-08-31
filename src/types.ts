@@ -89,5 +89,6 @@ export interface ClientToServerEvents {
   "game:answer": (optionIndex: number) => void;
   "game:next": () => void;
   "game:sync": () => void;
+  "game:restart": () => void;
   "game:leave": () => void;
 }

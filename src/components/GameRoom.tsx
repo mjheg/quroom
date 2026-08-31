@@ -645,19 +645,29 @@ export default function GameRoom({ code }: GameRoomProps) {
           </div>
 
           {/* Actions */}
-          <div className="flex gap-3 pb-8">
+          <div className="flex flex-col gap-3 pb-8">
             {isHost && (
-              <motion.button whileTap={{ scale: 0.95 }} onClick={() => router.push("/create")}
-                className="btn-3d flex-1 px-6 py-4 bg-gradient-to-r from-violet-600 to-fuchsia-600
+              <motion.button whileTap={{ scale: 0.95 }}
+                onClick={() => { getSoundManager().stopAll(); getSocket().emit("game:restart"); }}
+                className="btn-3d w-full px-6 py-4 bg-gradient-to-r from-violet-600 to-fuchsia-600
                            rounded-2xl font-bold text-lg flex items-center justify-center gap-2">
-                <RotateCcw className="w-5 h-5" /> New Quiz
+                <RotateCcw className="w-5 h-5" /> Play Again
               </motion.button>
             )}
-            <motion.button whileTap={{ scale: 0.95 }} onClick={handleLeave}
-              className="btn-3d flex-1 px-6 py-4 bg-white/10 rounded-2xl font-bold text-lg
-                         flex items-center justify-center gap-2">
-              <Home className="w-5 h-5" /> Home
-            </motion.button>
+            <div className="flex gap-3">
+              {isHost && (
+                <motion.button whileTap={{ scale: 0.95 }} onClick={() => router.push("/create")}
+                  className="btn-3d flex-1 px-6 py-4 bg-white/10 rounded-2xl font-bold text-lg
+                             flex items-center justify-center gap-2">
+                  New Quiz
+                </motion.button>
+              )}
+              <motion.button whileTap={{ scale: 0.95 }} onClick={handleLeave}
+                className="btn-3d flex-1 px-6 py-4 bg-white/10 rounded-2xl font-bold text-lg
+                           flex items-center justify-center gap-2">
+                <Home className="w-5 h-5" /> Home
+              </motion.button>
+            </div>
           </div>
         </div>
       </div>
