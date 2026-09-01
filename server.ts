@@ -46,13 +46,27 @@ interface GameState {
   hostId: string;
   hostSocketId: string;
   players: Map<string, PlayerState>;
-  maxPlayers: number; // 0 = unlimited
-  currentQuestionIndex: number;
+  maxPlayers: number;
+  shuffleQuestions: boolean;
+  shuffleOptions: boolean;
+  questionOrder: number[]; // shuffled indices
+  optionMaps: Map<number, number[]>[]; // per-question option shuffle map per player (not needed, use single map)
+  currentQuestionIndex: number; // index into questionOrder
+  currentOptionMap: number[]; // maps shuffled option index -> original index
   answers: Map<string, AnswerRecord>;
   questionStartTime: number;
   questionTimer: ReturnType<typeof setTimeout> | null;
   createdAt: Date;
   lastActivity: number;
+}
+
+function shuffle<T>(arr: T[]): T[] {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
 }
 
 const games = new Map<string, GameState>();
@@ -95,7 +109,9 @@ function processQuestionEnd(io: Server, code: string) {
   if (!game || game.phase !== "question") return;
 
   game.phase = "results";
-  const q = game.quiz.questions[game.currentQuestionIndex];
+  const realIndex = game.questionOrder[game.currentQuestionIndex];
+  const q = game.quiz.questions[realIndex];
+  const pointMultiplier = q.points || 1;
   const answerCounts = new Array(q.options.length).fill(0);
   let totalAnswers = 0;
 
@@ -103,23 +119,29 @@ function processQuestionEnd(io: Server, code: string) {
   for (const [socketId, answer] of game.answers) {
     const player = game.players.get(socketId);
     if (!player) continue;
-    if (answer.optionIndex >= 0) answerCounts[answer.optionIndex]++;
+
+    // Map shuffled option back to original
+    let originalOptionIndex = answer.optionIndex;
+    if (answer.optionIndex >= 0 && game.currentOptionMap.length > 0) {
+      originalOptionIndex = game.currentOptionMap[answer.optionIndex] ?? answer.optionIndex;
+    }
+    if (originalOptionIndex >= 0) answerCounts[originalOptionIndex]++;
     totalAnswers++;
 
     let correct: boolean;
     if (q.type === "shortanswer" && answer.textAnswer !== undefined) {
-      // Case-insensitive match against accepted answers
       correct = q.options.some((opt) => opt.trim().toLowerCase() === answer.textAnswer!.toLowerCase());
     } else {
-      correct = answer.optionIndex === q.correctIndex;
+      correct = originalOptionIndex === q.correctIndex;
     }
-    const points = calculatePoints(
+    const basePoints = calculatePoints(
       correct,
       answer.timestamp,
       game.questionStartTime,
       q.timeLimit,
       player.streak
     );
+    const points = basePoints * pointMultiplier;
 
     if (correct) {
       player.streak++;
@@ -204,20 +226,31 @@ function startQuestion(io: Server, code: string) {
   const game = games.get(code);
   if (!game) return;
 
-  const q = game.quiz.questions[game.currentQuestionIndex];
+  const realIndex = game.questionOrder[game.currentQuestionIndex];
+  const q = game.quiz.questions[realIndex];
   game.phase = "question";
   game.answers = new Map();
   game.questionStartTime = Date.now();
 
-  // Broadcast question (without correct answer)
+  // Shuffle options if enabled (not for truefalse/shortanswer)
+  let options = q.options;
+  let optionMap = q.options.map((_, i) => i); // identity map
+  if (game.shuffleOptions && q.type === "multiple") {
+    const indices = q.options.map((_, i) => i);
+    optionMap = shuffle(indices);
+    options = optionMap.map((i) => q.options[i]);
+  }
+  game.currentOptionMap = optionMap;
+
   const questionData = {
     questionIndex: game.currentQuestionIndex,
     totalQuestions: game.quiz.questions.length,
     text: q.text,
     type: q.type || "multiple" as const,
     imageUrl: q.imageUrl,
-    options: q.options,
+    options,
     timeLimit: q.timeLimit,
+    points: q.points || 1,
   };
 
   io.to(game.hostSocketId).emit("game:question", questionData);
@@ -324,7 +357,12 @@ app.prepare().then(() => {
         hostSocketId: socket.id!,
         players: new Map(),
         maxPlayers: Math.max(0, Math.min(quiz.maxPlayers || 0, 100)),
+        shuffleQuestions: !!quiz.shuffleQuestions,
+        shuffleOptions: !!quiz.shuffleOptions,
+        questionOrder: quiz.questions.map((_, i) => i), // will be shuffled on start
+        optionMaps: [],
         currentQuestionIndex: 0,
+        currentOptionMap: [],
         answers: new Map(),
         questionStartTime: 0,
         questionTimer: null,
@@ -417,6 +455,11 @@ app.prepare().then(() => {
       if (game.players.size === 0) {
         socket.emit("game:error", "최소 1명의 참가자가 필요합니다");
         return;
+      }
+
+      // Shuffle question order if enabled
+      if (game.shuffleQuestions) {
+        game.questionOrder = shuffle(game.questionOrder);
       }
 
       // 3-2-1 countdown
@@ -519,6 +562,14 @@ app.prepare().then(() => {
       }
     });
 
+    socket.on("game:skip", () => {
+      if (!currentGame || !isHost) return;
+      const game = games.get(currentGame);
+      if (!game || game.phase !== "question") return;
+      if (game.questionTimer) clearTimeout(game.questionTimer);
+      processQuestionEnd(io, currentGame);
+    });
+
     socket.on("game:restart", () => {
       if (!currentGame || !isHost) return;
       const game = games.get(currentGame);
@@ -527,6 +578,8 @@ app.prepare().then(() => {
       // Reset game state but keep players and quiz
       game.phase = "lobby";
       game.currentQuestionIndex = 0;
+      game.questionOrder = game.quiz.questions.map((_, i) => i);
+      game.currentOptionMap = [];
       game.answers = new Map();
       game.questionStartTime = 0;
       if (game.questionTimer) clearTimeout(game.questionTimer);

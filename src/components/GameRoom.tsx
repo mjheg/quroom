@@ -116,9 +116,14 @@ export default function GameRoom({ code }: GameRoomProps) {
       getSoundManager().playBgm("thinking", 0.25);
       if (timerRef.current) clearInterval(timerRef.current);
       const start = Date.now();
+      let warnPlayed = false;
       timerRef.current = setInterval(() => {
         const remaining = Math.max(0, data.timeLimit - (Date.now() - start) / 1000);
         if (mountedRef.current) setTimeLeft(Math.ceil(remaining));
+        if (remaining <= 5 && remaining > 0 && !warnPlayed) {
+          warnPlayed = true;
+          getSoundManager().play("countdown", 0.3);
+        }
         if (remaining <= 0 && timerRef.current) clearInterval(timerRef.current);
       }, 100);
     });
@@ -184,6 +189,7 @@ export default function GameRoom({ code }: GameRoomProps) {
     getSocket().emit("game:answer", textAnswer.trim());
   }
   const handleNext = useCallback(() => { getSocket().emit("game:next"); }, []);
+  const handleSkip = useCallback(() => { getSocket().emit("game:skip"); }, []);
   function handleLeave() {
     getSoundManager().stopAll();
     getSocket().emit("game:leave"); resetSocket();
@@ -361,15 +367,27 @@ export default function GameRoom({ code }: GameRoomProps) {
         </div>
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-2">
-          <span className="text-white/40 text-sm font-bold">{question.questionIndex + 1} / {question.totalQuestions}</span>
+          <div className="flex items-center gap-2">
+            <span className="text-white/40 text-sm font-bold">{question.questionIndex + 1} / {question.totalQuestions}</span>
+            {question.points > 1 && (
+              <span className="px-1.5 py-0.5 bg-yellow-500/20 text-yellow-400 text-xs font-black rounded">
+                {question.points}x
+              </span>
+            )}
+          </div>
           <motion.span key={timeLeft} className={`text-3xl font-black ${urgent ? "text-red-400 animate-count-pulse" : "text-white"}`}>
             {timeLeft}
           </motion.span>
           <div className="flex items-center gap-2">
+            {isHost && (
+              <button onClick={handleSkip} className="px-2 py-1 text-xs font-bold text-white/30 hover:text-white/60 bg-white/5 hover:bg-white/10 rounded-lg transition-all">
+                건너뛰기
+              </button>
+            )}
             <button onClick={toggleMute} className="text-white/30 hover:text-white/60 transition-colors">
               {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
             </button>
-            <span className="text-white/40 text-sm font-bold">{answerCount} 응답</span>
+            <span className="text-white/40 text-sm font-bold">{answerCount}/{playerCount} 응답</span>
           </div>
         </div>
         {/* Question + Image */}

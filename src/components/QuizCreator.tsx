@@ -23,16 +23,17 @@ interface QuestionDraft {
   options: string[];
   correctIndex: number;
   timeLimit: number;
+  points: number; // 1 = normal, 2 = double
 }
 
 function emptyQuestion(type: QuestionType = "multiple"): QuestionDraft {
   if (type === "truefalse") {
-    return { text: "", type: "truefalse", imageUrl: "", options: ["O", "X"], correctIndex: 0, timeLimit: 15 };
+    return { text: "", type: "truefalse", imageUrl: "", options: ["O", "X"], correctIndex: 0, timeLimit: 15, points: 1 };
   }
   if (type === "shortanswer") {
-    return { text: "", type: "shortanswer", imageUrl: "", options: [""], correctIndex: 0, timeLimit: 30 };
+    return { text: "", type: "shortanswer", imageUrl: "", options: [""], correctIndex: 0, timeLimit: 30, points: 1 };
   }
-  return { text: "", type: "multiple", imageUrl: "", options: ["", "", "", ""], correctIndex: 0, timeLimit: 20 };
+  return { text: "", type: "multiple", imageUrl: "", options: ["", "", "", ""], correctIndex: 0, timeLimit: 20, points: 1 };
 }
 
 export default function QuizCreator() {
@@ -41,7 +42,9 @@ export default function QuizCreator() {
   const [title, setTitle] = useState("");
   const [questions, setQuestions] = useState<QuestionDraft[]>([emptyQuestion()]);
   const [loading, setLoading] = useState(false);
-  const [maxPlayers, setMaxPlayers] = useState(0); // 0 = unlimited
+  const [maxPlayers, setMaxPlayers] = useState(0);
+  const [shuffleQuestions, setShuffleQuestions] = useState(false);
+  const [shuffleOptions, setShuffleOptions] = useState(false);
   const [error, setError] = useState("");
   const [savedQuizzes, setSavedQuizzes] = useState<SavedQuiz[]>([]);
   const [showLibrary, setShowLibrary] = useState(false);
@@ -61,7 +64,7 @@ export default function QuizCreator() {
           imageUrl: q.imageUrl || "",
           options: q.type === "truefalse" ? ["O", "X"] : [...q.options, ...Array(4 - q.options.length).fill("")].slice(0, 4),
           correctIndex: q.correctIndex,
-          timeLimit: q.timeLimit,
+          timeLimit: q.timeLimit, points: q.points || 1,
         })));
         setEditingId(loadId);
       }
@@ -105,7 +108,7 @@ export default function QuizCreator() {
       imageUrl: q.imageUrl || "",
       options: q.type === "truefalse" ? ["O", "X"] : [...q.options, ...Array(4 - q.options.length).fill("")].slice(0, 4),
       correctIndex: q.correctIndex,
-      timeLimit: q.timeLimit,
+      timeLimit: q.timeLimit, points: q.points || 1,
     })));
     setEditingId(quiz.id);
     setShowLibrary(false);
@@ -171,7 +174,7 @@ export default function QuizCreator() {
           imageUrl: q.imageUrl.trim() || undefined,
           options: ["O", "X"],
           correctIndex: q.correctIndex,
-          timeLimit: q.timeLimit,
+          timeLimit: q.timeLimit, points: q.points,
         };
       }
       const validOptions = q.options.filter((o) => o.trim());
@@ -183,7 +186,7 @@ export default function QuizCreator() {
         imageUrl: q.imageUrl.trim() || undefined,
         options: validOptions.map((o) => o.trim()),
         correctIndex: mappedIndex >= 0 ? mappedIndex : 0,
-        timeLimit: q.timeLimit,
+        timeLimit: q.timeLimit, points: q.points,
       };
     });
   }
@@ -205,7 +208,7 @@ export default function QuizCreator() {
 
     const socket = resetSocket();
     socket.connect();
-    socket.emit("game:create", { title: title.trim(), questions: cleanedQuestions, maxPlayers }, (code) => {
+    socket.emit("game:create", { title: title.trim(), questions: cleanedQuestions, maxPlayers, shuffleQuestions, shuffleOptions }, (code) => {
       sessionStorage.setItem("quroom-host", "true");
       router.push(`/room/${code}`);
     });
@@ -358,6 +361,12 @@ export default function QuizCreator() {
                       ))}
                     </select>
                   </div>
+                  <button onClick={() => updateQuestion(qi, { points: q.points === 2 ? 1 : 2 })}
+                    className={`px-2 py-1.5 rounded-lg text-xs font-black transition-all ${
+                      q.points === 2 ? "bg-yellow-500/20 text-yellow-400 border border-yellow-500/30" : "bg-white/5 text-white/20 hover:text-white/40"
+                    }`}>
+                    2x
+                  </button>
                   <button onClick={() => moveQuestion(qi, -1)} disabled={qi === 0}
                     className="p-1.5 hover:bg-white/10 rounded-lg disabled:opacity-20 transition-all">
                     <ArrowUp className="w-4 h-4" />
@@ -546,20 +555,29 @@ export default function QuizCreator() {
       {/* Sticky bottom bar */}
       <div className="fixed bottom-0 inset-x-0 p-4 bg-gradient-to-t from-[#0a0015] via-[#0a0015] to-transparent z-20">
         <div className="max-w-2xl mx-auto space-y-3">
-          {/* Max players */}
-          <div className="flex items-center justify-center gap-3">
-            <span className="text-white/30 text-sm font-medium">최대 인원</span>
-            <select
-              value={maxPlayers}
-              onChange={(e) => setMaxPlayers(Number(e.target.value))}
-              className="px-3 py-1.5 bg-white/10 border border-white/10 rounded-xl text-sm font-semibold
-                         focus:outline-none focus:border-violet-500 cursor-pointer"
-            >
-              <option value={0} className="bg-slate-900">무제한</option>
-              {[10, 20, 30, 50, 100].map((n) => (
-                <option key={n} value={n} className="bg-slate-900">{n}명</option>
-              ))}
-            </select>
+          {/* Game settings */}
+          <div className="flex items-center justify-center gap-4 flex-wrap">
+            <label className="flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" checked={shuffleQuestions} onChange={(e) => setShuffleQuestions(e.target.checked)}
+                className="accent-violet-500" />
+              <span className="text-white/30 text-xs font-medium">문제 셔플</span>
+            </label>
+            <label className="flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" checked={shuffleOptions} onChange={(e) => setShuffleOptions(e.target.checked)}
+                className="accent-violet-500" />
+              <span className="text-white/30 text-xs font-medium">보기 셔플</span>
+            </label>
+            <div className="flex items-center gap-1.5">
+              <span className="text-white/30 text-xs font-medium">최대 인원</span>
+              <select value={maxPlayers} onChange={(e) => setMaxPlayers(Number(e.target.value))}
+                className="px-2 py-1 bg-white/10 border border-white/10 rounded-lg text-xs font-semibold
+                           focus:outline-none cursor-pointer">
+                <option value={0} className="bg-slate-900">무제한</option>
+                {[10, 20, 30, 50, 100].map((n) => (
+                  <option key={n} value={n} className="bg-slate-900">{n}명</option>
+                ))}
+              </select>
+            </div>
           </div>
           <motion.button
             onClick={handleCreate}

@@ -4,22 +4,25 @@ export type QuestionType = "multiple" | "truefalse" | "shortanswer";
 export interface QuizQuestion {
   text: string;
   type: QuestionType;
-  imageUrl?: string; // optional image URL
-  options: string[]; // 2-4 for multiple, 2 for truefalse
+  imageUrl?: string;
+  options: string[];
   correctIndex: number;
   timeLimit: number; // seconds
+  points?: number; // 1 = normal, 2 = double
 }
 
 export interface Quiz {
   title: string;
   questions: QuizQuestion[];
-  maxPlayers?: number; // 0 = unlimited
+  maxPlayers?: number;
+  shuffleQuestions?: boolean;
+  shuffleOptions?: boolean;
 }
 
 // === Game State ===
 export type GamePhase = "lobby" | "starting" | "question" | "results" | "leaderboard" | "finished";
 
-// === DTOs (sent to clients) ===
+// === DTOs ===
 export interface GameQuestionDTO {
   questionIndex: number;
   totalQuestions: number;
@@ -28,6 +31,7 @@ export interface GameQuestionDTO {
   imageUrl?: string;
   options: string[];
   timeLimit: number;
+  points: number;
 }
 
 export interface QuestionResultDTO {
@@ -89,6 +93,7 @@ export interface ClientToServerEvents {
   "game:start": () => void;
   "game:answer": (answer: number | string) => void;
   "game:next": () => void;
+  "game:skip": () => void;
   "game:sync": () => void;
   "game:restart": () => void;
   "game:leave": () => void;

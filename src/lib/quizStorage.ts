@@ -12,6 +12,7 @@ export interface SavedQuiz {
     options: string[];
     correctIndex: number;
     timeLimit: number;
+    points?: number;
   }[];
   createdAt: number;
   updatedAt: number;
